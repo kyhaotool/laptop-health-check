@@ -134,6 +134,10 @@ pub struct HealthCheckApp {
     pub remote_received_report: Option<ScanReport>,
     pub remote_chat_log: Vec<String>,
     pub remote_chat_input: String,
+    pub pending_file_offer: Option<crate::remote::FileOffer>,
+    pub outgoing_file_path: Option<String>,
+    pub screen_recording_path: Option<String>,
+    pub screen_recording_child: Option<std::process::Child>,
 }
 
 impl Default for HealthCheckApp {
@@ -222,6 +226,10 @@ impl Default for HealthCheckApp {
             remote_received_report: None,
             remote_chat_log: Vec::new(),
             remote_chat_input: String::new(),
+            pending_file_offer: None,
+            outgoing_file_path: None,
+            screen_recording_path: None,
+            screen_recording_child: None,
         };
         app.sync_auto_scan_schedule();
         app.persist_runtime_status();
@@ -485,6 +493,80 @@ impl HealthCheckApp {
         }
     }
 
+    pub fn capture_screen_and_offer(&mut self) {
+        let path = std::env::temp_dir().join(format!("screen_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S")));
+        let ok = if cfg!(target_os = "windows") {
+            std::process::Command::new("powershell").args(["-NoProfile","-Command",
+                &format!("Add-Type -AssemblyName System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $bmp.Save('{}')", path.display())
+            ]).status().map(|s|s.success()).unwrap_or(false)
+        } else {
+            std::process::Command::new("bash").args(["-lc", &format!("grim '{}' || gnome-screenshot -f '{}' || import -window root '{}'", path.display(), path.display(), path.display())]).status().map(|s|s.success()).unwrap_or(false)
+        };
+        if !ok || !path.exists() {
+            self.status_toast = Some("Không chụp được màn hình (cần grim/gnome-screenshot/ImageMagick).".to_string());
+            return;
+        }
+        self.offer_file(path.to_string_lossy().to_string());
+    }
+
+    pub fn capture_camera_and_offer(&mut self) {
+        let path = std::env::temp_dir().join(format!("camera_{}.jpg", chrono::Local::now().format("%Y%m%d_%H%M%S")));
+        let ok = if cfg!(target_os = "windows") {
+            std::process::Command::new("ffmpeg").args(["-y","-f","dshow","-i","video=Integrated Camera","-frames:v","1", path.to_str().unwrap_or("camera.jpg")]).status().map(|s|s.success()).unwrap_or(false)
+        } else {
+            std::process::Command::new("ffmpeg").args(["-y","-f","v4l2","-i","/dev/video0","-frames:v","1", path.to_str().unwrap_or("camera.jpg")]).status().map(|s|s.success()).unwrap_or(false)
+        };
+        if !ok || !path.exists() {
+            self.status_toast = Some("Không chụp được camera (cần ffmpeg và camera).".to_string());
+            return;
+        }
+        self.offer_file(path.to_string_lossy().to_string());
+    }
+
+    pub fn toggle_screen_recording(&mut self) {
+        if let Some(mut child) = self.screen_recording_child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let p = self.screen_recording_path.take();
+            if let Some(path) = p {
+                self.status_toast = Some(format!("Đã dừng quay: {}", path));
+                self.offer_file(path);
+            }
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("record_{}.mp4", chrono::Local::now().format("%Y%m%d_%H%M%S")));
+        let child = if cfg!(target_os = "windows") {
+            std::process::Command::new("ffmpeg").args(["-y","-f","gdigrab","-framerate","10","-i","desktop", path.to_str().unwrap_or("record.mp4")]).spawn()
+        } else {
+            std::process::Command::new("ffmpeg").args(["-y","-f","x11grab","-framerate","10","-i", &std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into()), path.to_str().unwrap_or("record.mp4")]).spawn()
+        };
+        match child {
+            Ok(c) => {
+                self.screen_recording_path = Some(path.to_string_lossy().to_string());
+                self.screen_recording_child = Some(c);
+                self.status_toast = Some("Đang quay màn hình... bấm lại để dừng và gửi.".to_string());
+            }
+            Err(e) => { self.status_toast = Some(format!("Không quay được (cần ffmpeg): {}", e)); }
+        }
+    }
+
+    fn offer_file(&mut self, path: String) {
+        let Some(h) = &self.remote_handle else {
+            self.status_toast = Some("Chưa có phiên kết nối để gửi file.".to_string());
+            return;
+        };
+        let meta = match std::fs::metadata(&path) {
+            Ok(m) => m,
+            Err(e) => { self.status_toast = Some(format!("Không đọc được file: {}", e)); return; }
+        };
+        let name = std::path::Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or("file.bin").to_string();
+        let id = format!("{:x}", chrono::Local::now().timestamp_nanos_opt().unwrap_or(0));
+        let offer = crate::remote::FileOffer { id, name: name.clone(), size: meta.len() };
+        self.outgoing_file_path = Some(path.clone());
+        let _ = h.tx.send(crate::remote::OutgoingMsg::FileOffer(offer));
+        self.status_toast = Some(format!("Đã gửi yêu cầu gửi file '{}' (chờ đối tác chấp nhận).", name));
+    }
+
     pub fn stop_remote_session(&mut self) {
         if let Some(h) = self.remote_handle.take() {
             h.stop();
@@ -521,6 +603,35 @@ impl HealthCheckApp {
                     }
                     RemoteEvent::ChatReceived(msg) => {
                         self.remote_chat_log.push(format!("Đối tác: {}", msg));
+                    }
+                    RemoteEvent::FileOfferReceived(offer) => {
+                        self.remote_chat_log.push(format!("Đối tác muốn gửi file: {} ({} bytes)", offer.name, offer.size));
+                        self.pending_file_offer = Some(offer);
+                    }
+                    RemoteEvent::FileAccepted(id) => {
+                        self.remote_chat_log.push(format!("Đối tác đã chấp nhận nhận file ({})", id));
+                        // send file if pending
+                        if let (Some(path), Some(h)) = (self.outgoing_file_path.clone(), &self.remote_handle) {
+                            let tx = h.tx.clone();
+                            let idc = id.clone();
+                            std::thread::spawn(move || {
+                                if let Ok(data) = std::fs::read(&path) {
+                                    for chunk in data.chunks(48 * 1024) {
+                                        let _ = tx.send(crate::remote::OutgoingMsg::FileChunk { id: idc.clone(), data: chunk.to_vec() });
+                                    }
+                                    let _ = tx.send(crate::remote::OutgoingMsg::FileDone(idc));
+                                }
+                            });
+                            self.outgoing_file_path = None;
+                        }
+                    }
+                    RemoteEvent::FileRejected(id) => {
+                        self.remote_chat_log.push(format!("Đối tác từ chối file ({})", id));
+                        self.outgoing_file_path = None;
+                    }
+                    RemoteEvent::FileReceived { offer, path } => {
+                        self.remote_chat_log.push(format!("Đã nhận file {} -> {}", offer.name, path));
+                        self.status_toast = Some(format!("Đã nhận file: {}", path));
                     }
                     RemoteEvent::Error(err) => {
                         self.remote_status = format!("Lỗi: {}", err);

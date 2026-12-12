@@ -258,6 +258,51 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             ui.add_space(8.0);
         }
 
+        // Incoming file offer (accept required)
+        if let Some(offer) = app.pending_file_offer.clone() {
+            egui::Frame::group(ui.style()).fill(egui::Color32::from_rgba_unmultiplied(234,179,8,30)).show(ui, |ui| {
+                ui.strong("📎 Đối tác muốn gửi file");
+                ui.label(format!("{} ({} bytes)", offer.name, offer.size));
+                ui.horizontal(|ui| {
+                    if ui.button("✅ Chấp nhận nhận file").clicked() {
+                        if let Some(h) = &app.remote_handle {
+                            let _ = h.tx.send(OutgoingMsg::FileAccept(offer.id.clone()));
+                        }
+                        app.pending_file_offer = None;
+                        app.status_toast = Some("Đã chấp nhận, đang nhận file...".to_string());
+                    }
+                    if ui.button("❌ Từ chối").clicked() {
+                        if let Some(h) = &app.remote_handle {
+                            let _ = h.tx.send(OutgoingMsg::FileReject(offer.id.clone()));
+                        }
+                        app.pending_file_offer = None;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+        }
+
+        // Capture / record / send
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.strong("📷 Chụp / Quay / Gửi cho kỹ thuật viên (cần chấp nhận)");
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("📸 Chụp màn hình & gửi").clicked() {
+                    app.capture_screen_and_offer();
+                }
+                if ui.button("📷 Chụp camera & gửi").clicked() {
+                    app.capture_camera_and_offer();
+                }
+                if ui.button("🎥 Bắt đầu/Dừng quay màn hình").clicked() {
+                    app.toggle_screen_recording();
+                }
+            });
+            ui.small("File/ảnh/quay sẽ chỉ gửi khi bên kia bấm Chấp nhận.");
+            if let Some(p) = &app.screen_recording_path {
+                ui.colored_label(egui::Color32::from_rgb(234,179,8), format!("Đang quay: {}", p));
+            }
+        });
+        ui.add_space(8.0);
+
         // Chat box
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.strong("💬 Nhắn tin hỗ trợ trong phiên");

@@ -18,6 +18,18 @@ const MSG_REPORT: u8 = 0x04;
 const MSG_FRAME: u8 = 0x05;
 const MSG_CHAT: u8 = 0x06;
 const MSG_CONTROL: u8 = 0x07;
+const MSG_FILE_OFFER: u8 = 0x08;
+const MSG_FILE_ACCEPT: u8 = 0x09;
+const MSG_FILE_REJECT: u8 = 0x0A;
+const MSG_FILE_CHUNK: u8 = 0x0B;
+const MSG_FILE_DONE: u8 = 0x0C;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct FileOffer {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+}
 
 #[derive(Debug, Clone)]
 pub enum RemoteEvent {
@@ -31,6 +43,10 @@ pub enum RemoteEvent {
     },
     ReportReceived(Box<ScanReport>),
     ChatReceived(String),
+    FileOfferReceived(FileOffer),
+    FileAccepted(String),
+    FileRejected(String),
+    FileReceived { offer: FileOffer, path: String },
     Error(String),
 }
 
@@ -252,6 +268,26 @@ fn apply_control_event_linux(ev: &ControlEvent) -> Result<(), String> {
     if status.success() { Ok(()) } else { Err(format!("xdotool failed: {}", status)) }
 }
 
+#[derive(Default)]
+struct IncomingFile {
+    offer: Option<FileOffer>,
+    accepted: bool,
+    file: Option<std::fs::File>,
+    path: Option<String>,
+}
+
+fn downloads_dir() -> std::path::PathBuf {
+    if let Some(home) = std::env::var_os("HOME") {
+        let p = std::path::PathBuf::from(home).join("Downloads");
+        if p.exists() { return p; }
+    }
+    if let Some(up) = std::env::var_os("USERPROFILE") {
+        let p = std::path::PathBuf::from(up).join("Downloads");
+        if p.exists() { return p; }
+    }
+    std::env::temp_dir()
+}
+
 fn capture_screen_jpeg() -> Result<Vec<u8>, String> {
     let monitors = xcap::Monitor::all().map_err(|e| format!("Lỗi đọc màn hình: {}", e))?;
     let monitor = monitors
@@ -288,6 +324,11 @@ fn capture_screen_jpeg() -> Result<Vec<u8>, String> {
 pub enum OutgoingMsg {
     Chat(String),
     Control(ControlEvent),
+    FileOffer(FileOffer),
+    FileAccept(String),
+    FileReject(String),
+    FileChunk { id: String, data: Vec<u8> },
+    FileDone(String),
 }
 
 pub struct RemoteSessionHandle {
@@ -372,17 +413,28 @@ pub fn start_host_session(
 
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                     let mut last_frame = std::time::Instant::now() - Duration::from_secs(10);
+                    let mut incoming = IncomingFile::default();
                     while !stop_clone.load(Ordering::SeqCst) {
-                        // Outgoing chat/control
+                        // Outgoing chat/control/file
                         let mut write_failed = false;
                         while let Ok(msg) = out_rx.try_recv() {
-                            let res = match msg {
+                            let res = match &msg {
                                 OutgoingMsg::Chat(s) => write_packet(&mut stream, MSG_CHAT, s.as_bytes()),
-                                OutgoingMsg::Control(ev) => serde_json::to_vec(&ev)
+                                OutgoingMsg::Control(ev) => serde_json::to_vec(ev)
                                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
                                     .and_then(|b| write_packet(&mut stream, MSG_CONTROL, &b)),
+                                OutgoingMsg::FileOffer(offer) => serde_json::to_vec(offer)
+                                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+                                    .and_then(|b| write_packet(&mut stream, MSG_FILE_OFFER, &b)),
+                                OutgoingMsg::FileAccept(id) => write_packet(&mut stream, MSG_FILE_ACCEPT, id.as_bytes()),
+                                OutgoingMsg::FileReject(id) => write_packet(&mut stream, MSG_FILE_REJECT, id.as_bytes()),
+                                OutgoingMsg::FileChunk { id: _, data } => write_packet(&mut stream, MSG_FILE_CHUNK, data),
+                                OutgoingMsg::FileDone(id) => write_packet(&mut stream, MSG_FILE_DONE, id.as_bytes()),
                             };
-                            if res.is_err() {
+                            if res.is_ok() {
+                                if let OutgoingMsg::FileAccept(_) = msg { incoming.accepted = true; }
+                                if let OutgoingMsg::FileReject(_) = msg { incoming.accepted = false; incoming.offer = None; incoming.file = None; }
+                            } else {
                                 write_failed = true;
                                 break;
                             }
@@ -392,7 +444,7 @@ pub fn start_host_session(
                             break;
                         }
 
-                        // Incoming chat/control (drain all available packets)
+                        // Incoming chat/control/file (drain all available packets)
                         let mut disconnected = false;
                         loop {
                             match reader.read_packet(&mut stream) {
@@ -411,6 +463,50 @@ pub fn start_host_session(
                                         let _ = tx.send(RemoteEvent::Status("Bị từ chối điều khiển (chưa bật cho phép).".to_string()));
                                     }
                                 }
+                                Ok(Some((MSG_FILE_OFFER, payload))) => {
+                                    if let Ok(offer) = serde_json::from_slice::<FileOffer>(&payload) {
+                                        incoming.offer = Some(offer.clone());
+                                        incoming.accepted = false;
+                                        incoming.file = None;
+                                        incoming.path = None;
+                                        let _ = tx.send(RemoteEvent::FileOfferReceived(offer));
+                                    }
+                                }
+                                Ok(Some((MSG_FILE_ACCEPT, payload))) => {
+                                    let id = String::from_utf8_lossy(&payload).to_string();
+                                    let _ = tx.send(RemoteEvent::FileAccepted(id));
+                                }
+                                Ok(Some((MSG_FILE_REJECT, payload))) => {
+                                    let id = String::from_utf8_lossy(&payload).to_string();
+                                    let _ = tx.send(RemoteEvent::FileRejected(id));
+                                }
+                                Ok(Some((MSG_FILE_CHUNK, payload))) => {
+                                    if incoming.accepted {
+                                        if incoming.file.is_none() {
+                                            if let Some(offer) = &incoming.offer {
+                                                let safe = offer.name.replace(['/', '\\', ':'], "_");
+                                                let path = downloads_dir().join(format!("{}_{}", &offer.id[..8.min(offer.id.len())], safe));
+                                                if let Ok(f) = std::fs::File::create(&path) {
+                                                    incoming.path = Some(path.to_string_lossy().to_string());
+                                                    incoming.file = Some(f);
+                                                }
+                                            }
+                                        }
+                                        if let Some(f) = &mut incoming.file {
+                                            use std::io::Write as _;
+                                            let _ = f.write_all(&payload);
+                                        }
+                                    }
+                                }
+                                Ok(Some((MSG_FILE_DONE, _payload))) => {
+                                    if let (Some(offer), Some(path)) = (incoming.offer.clone(), incoming.path.clone()) {
+                                        incoming.file = None;
+                                        incoming.accepted = false;
+                                        let _ = tx.send(RemoteEvent::FileReceived { offer, path });
+                                    }
+                                    incoming.offer = None;
+                                    incoming.path = None;
+                                }
                                 Ok(Some(_)) => {}
                                 Ok(None) => break,
                                 Err(_) => {
@@ -422,16 +518,23 @@ pub fn start_host_session(
                         }
                         if disconnected { break; }
 
-                        // Outgoing screen frame (if enabled)
-                        if share_screen.load(Ordering::SeqCst) {
-                            if let Ok(jpeg) = capture_screen_jpeg() {
-                                if write_packet(&mut stream, MSG_FRAME, &jpeg).is_err() {
-                                    let _ = tx.send(RemoteEvent::PeerDisconnected);
-                                    break;
+                        // Outgoing screen frame (streaming, low-latency)
+                        if share_screen.load(Ordering::SeqCst) && last_frame.elapsed() >= Duration::from_millis(80) {
+                            match capture_screen_jpeg() {
+                                Ok(jpeg) => {
+                                    if write_packet(&mut stream, MSG_FRAME, &jpeg).is_err() {
+                                        let _ = tx.send(RemoteEvent::PeerDisconnected);
+                                        break;
+                                    }
+                                    last_frame = std::time::Instant::now();
+                                }
+                                Err(_) => {
+                                    // ignore capture errors (Wayland permission etc.)
+                                    last_frame = std::time::Instant::now();
                                 }
                             }
                         }
-                        std::thread::sleep(Duration::from_millis(220));
+                        std::thread::sleep(Duration::from_millis(15));
                     }
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -509,50 +612,105 @@ pub fn start_viewer_session(
         }
 
         let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+        let mut incoming = IncomingFile::default();
         while !stop_clone.load(Ordering::SeqCst) {
             while let Ok(msg) = out_rx.try_recv() {
-                let res = match msg {
+                let res = match &msg {
                     OutgoingMsg::Chat(s) => write_packet(&mut stream, MSG_CHAT, s.as_bytes()),
-                    OutgoingMsg::Control(ev) => serde_json::to_vec(&ev)
+                    OutgoingMsg::Control(ev) => serde_json::to_vec(ev)
                         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
                         .and_then(|b| write_packet(&mut stream, MSG_CONTROL, &b)),
+                    OutgoingMsg::FileOffer(offer) => serde_json::to_vec(offer)
+                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+                        .and_then(|b| write_packet(&mut stream, MSG_FILE_OFFER, &b)),
+                    OutgoingMsg::FileAccept(id) => write_packet(&mut stream, MSG_FILE_ACCEPT, id.as_bytes()),
+                    OutgoingMsg::FileReject(id) => write_packet(&mut stream, MSG_FILE_REJECT, id.as_bytes()),
+                    OutgoingMsg::FileChunk { id: _, data } => write_packet(&mut stream, MSG_FILE_CHUNK, data),
+                    OutgoingMsg::FileDone(id) => write_packet(&mut stream, MSG_FILE_DONE, id.as_bytes()),
                 };
-                if res.is_err() {
+                if res.is_ok() {
+                    if let OutgoingMsg::FileAccept(_) = msg { incoming.accepted = true; }
+                    if let OutgoingMsg::FileReject(_) = msg { incoming.accepted = false; incoming.offer = None; incoming.file = None; }
+                } else {
                     let _ = tx.send(RemoteEvent::PeerDisconnected);
                     return;
                 }
             }
 
-            match reader.read_packet(&mut stream) {
-                Ok(Some((MSG_REPORT, payload))) => {
-                    if let Ok(rep) = serde_json::from_slice::<ScanReport>(&payload) {
-                        let _ = tx.send(RemoteEvent::ReportReceived(Box::new(rep)));
+            loop {
+                match reader.read_packet(&mut stream) {
+                    Ok(Some((MSG_REPORT, payload))) => {
+                        if let Ok(rep) = serde_json::from_slice::<ScanReport>(&payload) {
+                            let _ = tx.send(RemoteEvent::ReportReceived(Box::new(rep)));
+                        }
                     }
-                }
-                Ok(Some((MSG_FRAME, payload))) => {
-                    if let Ok(img) = image::load_from_memory(&payload) {
-                        let rgba = img.to_rgba8();
-                        let (w, h) = rgba.dimensions();
-                        let _ = tx.send(RemoteEvent::FrameReceived {
-                            width: w as usize,
-                            height: h as usize,
-                            rgba: rgba.into_raw(),
-                        });
+                    Ok(Some((MSG_FRAME, payload))) => {
+                        if let Ok(img) = image::load_from_memory(&payload) {
+                            let rgba = img.to_rgba8();
+                            let (w, h) = rgba.dimensions();
+                            let _ = tx.send(RemoteEvent::FrameReceived {
+                                width: w as usize,
+                                height: h as usize,
+                                rgba: rgba.into_raw(),
+                            });
+                        }
                     }
-                }
-                Ok(Some((MSG_CHAT, payload))) => {
-                    let msg = String::from_utf8_lossy(&payload).to_string();
-                    let _ = tx.send(RemoteEvent::ChatReceived(msg));
-                }
-                Ok(Some(_)) => {}
-                Ok(None) => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(_) => {
-                    let _ = tx.send(RemoteEvent::PeerDisconnected);
-                    break;
+                    Ok(Some((MSG_CHAT, payload))) => {
+                        let msg = String::from_utf8_lossy(&payload).to_string();
+                        let _ = tx.send(RemoteEvent::ChatReceived(msg));
+                    }
+                    Ok(Some((MSG_FILE_OFFER, payload))) => {
+                        if let Ok(offer) = serde_json::from_slice::<FileOffer>(&payload) {
+                            incoming.offer = Some(offer.clone());
+                            incoming.accepted = false;
+                            incoming.file = None;
+                            incoming.path = None;
+                            let _ = tx.send(RemoteEvent::FileOfferReceived(offer));
+                        }
+                    }
+                    Ok(Some((MSG_FILE_ACCEPT, payload))) => {
+                        let id = String::from_utf8_lossy(&payload).to_string();
+                        let _ = tx.send(RemoteEvent::FileAccepted(id));
+                    }
+                    Ok(Some((MSG_FILE_REJECT, payload))) => {
+                        let id = String::from_utf8_lossy(&payload).to_string();
+                        let _ = tx.send(RemoteEvent::FileRejected(id));
+                    }
+                    Ok(Some((MSG_FILE_CHUNK, payload))) => {
+                        if incoming.accepted {
+                            if incoming.file.is_none() {
+                                if let Some(offer) = &incoming.offer {
+                                    let safe = offer.name.replace(['/', '\\', ':'], "_");
+                                    let path = downloads_dir().join(format!("{}_{}", &offer.id[..8.min(offer.id.len())], safe));
+                                    if let Ok(f) = std::fs::File::create(&path) {
+                                        incoming.path = Some(path.to_string_lossy().to_string());
+                                        incoming.file = Some(f);
+                                    }
+                                }
+                            }
+                            if let Some(f) = &mut incoming.file {
+                                use std::io::Write as _;
+                                let _ = f.write_all(&payload);
+                            }
+                        }
+                    }
+                    Ok(Some((MSG_FILE_DONE, _payload))) => {
+                        if let (Some(offer), Some(path)) = (incoming.offer.clone(), incoming.path.clone()) {
+                            incoming.file = None;
+                            incoming.accepted = false;
+                            let _ = tx.send(RemoteEvent::FileReceived { offer, path });
+                        }
+                        incoming.offer = None; incoming.path = None;
+                    }
+                    Ok(Some(_)) => {}
+                    Ok(None) => break,
+                    Err(_) => {
+                        let _ = tx.send(RemoteEvent::PeerDisconnected);
+                        return;
+                    }
                 }
             }
+            std::thread::sleep(Duration::from_millis(10));
         }
         let _ = tx.send(RemoteEvent::Status("Đã ngắt kết nối.".to_string()));
     });
