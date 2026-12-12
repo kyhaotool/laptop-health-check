@@ -151,6 +151,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     );
                     app.remote_handle = Some(handle);
                     app.remote_is_host = false;
+                    app.save_settings();
                 }
             } else if !app.remote_is_host {
                 if ui.button("⏹ Ngắt kết nối").clicked() {

@@ -34,6 +34,11 @@ pub struct AppSettings {
     pub remote_invite_code: Option<String>,
     #[serde(default)]
     pub remote_port: Option<u16>,
+    /// Last viewer target, so the user does not have to retype it after a restart.
+    #[serde(default)]
+    pub last_connect_ip: Option<String>,
+    #[serde(default)]
+    pub last_connect_code: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -45,6 +50,8 @@ impl Default for AppSettings {
             start_minimized: false,
             remote_invite_code: None,
             remote_port: None,
+            last_connect_ip: None,
+            last_connect_code: None,
         }
     }
 }

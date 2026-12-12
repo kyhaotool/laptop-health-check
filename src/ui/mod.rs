@@ -223,9 +223,9 @@ impl Default for HealthCheckApp {
             share_screen_atomic: Arc::new(AtomicBool::new(true)),
             allow_remote_control: false,
             allow_remote_control_atomic: Arc::new(AtomicBool::new(false)),
-            connect_ip: String::new(),
+            connect_ip: settings.last_connect_ip.clone().unwrap_or_default(),
             connect_port: saved_remote_port,
-            connect_invite_code: String::new(),
+            connect_invite_code: settings.last_connect_code.clone().unwrap_or_default(),
             remote_handle: None,
             remote_is_host: false,
             remote_peer: None,
@@ -355,6 +355,16 @@ impl HealthCheckApp {
             start_minimized: self.start_minimized,
             remote_invite_code: Some(self.host_invite_code.clone()),
             remote_port: Some(self.remote_port),
+            last_connect_ip: if self.connect_ip.trim().is_empty() {
+                None
+            } else {
+                Some(self.connect_ip.trim().to_string())
+            },
+            last_connect_code: if self.connect_invite_code.trim().is_empty() {
+                None
+            } else {
+                Some(self.connect_invite_code.trim().to_string())
+            },
         };
         match storage::save_settings(&s) {
             Ok(_) => {
