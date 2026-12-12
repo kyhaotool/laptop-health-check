@@ -275,6 +275,21 @@ impl HealthCheckApp {
         self.size_input_val = (bytes as f64 / mult * 100.0).round() / 100.0;
     }
 
+    pub fn start_self_update(&mut self) {
+        let Some(info) = self.update_available.clone() else {
+            self.status_toast = Some("Chưa có bản cập nhật. Bấm 'Kiểm tra cập nhật' trước.".to_string());
+            return;
+        };
+        self.status_toast = Some("Đang tải bản cập nhật...".to_string());
+        std::thread::spawn(move || {
+            // Run download+apply; apply_update exits process on success.
+            if let Err(e) = crate::updater::download_and_apply_update(&info) {
+                // can't update UI from here; write a temp file log
+                let _ = std::fs::write(std::env::temp_dir().join("lhc_update_error.txt"), e);
+            }
+        });
+    }
+
     pub fn start_update_check(&mut self) {
         if self.update_checking {
             return;

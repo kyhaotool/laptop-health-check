@@ -90,9 +90,13 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         if let Some(status) = &app.update_status {
             ui.label(status);
         }
-        if let Some(info) = &app.update_available {
+        if let Some(info) = app.update_available.clone() {
             ui.horizontal(|ui| {
-                if ui.button("⬇ Tải bản mới").clicked() {
+                let btn = egui::Button::new(egui::RichText::new("⚡ Cập nhật 1 bấm (tự tải & cài)").strong());
+                if ui.add(btn).clicked() {
+                    app.start_self_update();
+                }
+                if ui.button("⬇ Chỉ tải file").clicked() {
                     let url = info.download_url.clone().unwrap_or(info.url.clone());
                     if let Err(e) = updater::open_url(&url) {
                         app.status_toast = Some(e);
@@ -104,7 +108,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     }
                 }
             });
-            ui.small("Windows: tải .exe/Setup mới rồi chạy cài đè. Linux: tải gói mới hoặc chạy lại lệnh cài.");
+            ui.small("Cập nhật 1 bấm sẽ tải bản mới, tự thay file hiện tại và mở lại app. (Nếu cài trong Program Files có thể cần quyền Admin.)");
         }
     });
 
