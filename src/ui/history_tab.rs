@@ -1,14 +1,21 @@
 use crate::storage;
-use crate::ui::HealthCheckApp;
+use crate::ui::{theme, HealthCheckApp};
 use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        ui.heading("Lịch sử các lần quét (SQLite Local)");
-        if ui.button("🔄 Tải lại").clicked() {
-            app.history = storage::load_history().unwrap_or_default();
-        }
+        theme::section_label(ui, "Scan History");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("🔄 Tải lại").clicked() {
+                app.history = storage::load_history().unwrap_or_default();
+            }
+        });
     });
+    ui.label(
+        egui::RichText::new(format!("{} lần quét đã lưu trên máy", app.history.len()))
+            .size(11.5)
+            .color(theme::MUTED),
+    );
     ui.add_space(6.0);
 
     if app.history.is_empty() {
@@ -19,7 +26,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     // Side-by-side comparison if two records selected
     if let (Some(ia), Some(ib)) = (app.compare_a, app.compare_b) {
         if let (Some(a), Some(b)) = (app.history.get(ia), app.history.get(ib)) {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            theme::glass().show(ui, |ui| {
                 ui.strong("So sánh 2 lần quét đã chọn");
                 egui::Grid::new("compare_grid").striped(true).show(ui, |ui| {
                     ui.strong("Chỉ số");

@@ -1,25 +1,76 @@
 use crate::models::{format_bytes, HealthLevel, TelemetryPoint};
-use crate::ui::HealthCheckApp;
+use crate::ui::{theme, HealthCheckApp};
 use eframe::egui;
 use std::collections::VecDeque;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
-    ui.heading("Phần cứng & Hiệu năng thời gian thực");
-    ui.add_space(6.0);
+    let cpu = app.tel_sys.global_cpu_usage();
+    let total_ram = app.tel_sys.total_memory().max(1);
+    let ram_pct = app.tel_sys.used_memory() as f32 / total_ram as f32 * 100.0;
+    let temp = app.last_max_temp_c;
+
+    ui.horizontal_wrapped(|ui| {
+        theme::stat_tile(ui, "Tải CPU", &format!("{:.0}%", cpu), theme::CYAN);
+        theme::stat_tile(
+            ui,
+            "RAM đang dùng",
+            &format!("{:.0}%", ram_pct),
+            theme::CYAN_BRIGHT,
+        );
+        theme::stat_tile(
+            ui,
+            "Nhiệt độ cao nhất",
+            &temp
+                .map(|t| format!("{:.0} °C", t))
+                .unwrap_or_else(|| "—".to_string()),
+            if temp.map_or(false, |t| t >= 80.0) {
+                theme::AMBER
+            } else {
+                theme::GREEN
+            },
+        );
+        theme::stat_tile(
+            ui,
+            "Nhân / Luồng",
+            &format!(
+                "{} / {}",
+                app.tel_sys.physical_core_count().unwrap_or(0),
+                app.tel_sys.cpus().len()
+            ),
+            theme::BLUE,
+        );
+    });
+    ui.add_space(12.0);
 
     egui::ScrollArea::vertical().show(ui, |ui| {
         // Real-time chart
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.strong("Biểu đồ CPU & RAM theo thời gian thực (60 giây gần nhất)");
+        theme::glass().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("Biểu đồ CPU & RAM")
+                        .size(15.0)
+                        .strong()
+                        .color(theme::TEXT),
+                );
+                ui.label(
+                    egui::RichText::new("60 giây gần nhất")
+                        .size(10.5)
+                        .color(theme::MUTED),
+                );
+            });
             if let Some(last) = app.telemetry.back() {
                 let temp_str = last
                     .max_temp_c
                     .map(|t| format!(" | Nhiệt độ cao nhất: {:.1} °C", t))
                     .unwrap_or_else(|| " | Nhiệt độ: Cảm biến không khả dụng".to_string());
-                ui.label(format!(
-                    "Hiện tại ({}) — CPU: {:.1}% | RAM: {:.1}%{}",
-                    last.timestamp_label, last.cpu_percent, last.ram_percent, temp_str
-                ));
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Hiện tại ({}) — CPU: {:.1}% | RAM: {:.1}%{}",
+                        last.timestamp_label, last.cpu_percent, last.ram_percent, temp_str
+                    ))
+                    .size(11.0)
+                    .color(theme::MUTED),
+                );
             }
             draw_telemetry_chart(ui, &app.telemetry);
         });
@@ -28,7 +79,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
         if let Some(rep) = &app.current_report {
             let hw = &rep.hardware;
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            theme::glass().show(ui, |ui| {
                 ui.strong("Chi tiết phần cứng (từ lần quét gần nhất)");
                 ui.separator();
                 ui.label(format!("Hệ điều hành: {} — {}", hw.os_name, hw.os_version));
@@ -64,7 +115,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
             ui.add_space(10.0);
 
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            theme::glass().show(ui, |ui| {
                 ui.strong("Phân vùng ổ đĩa");
                 ui.separator();
                 egui::Grid::new("disk_partitions_grid")

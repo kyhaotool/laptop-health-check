@@ -1,24 +1,26 @@
 use crate::models::format_bytes;
 use crate::remote::{self, OutgoingMsg, DEFAULT_REMOTE_PORT};
-use crate::ui::HealthCheckApp;
+use crate::ui::{theme, HealthCheckApp};
 use eframe::egui;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
-    ui.heading("Hỗ trợ từ xa qua Wi-Fi (Mã mời & Xem màn hình)");
-    ui.label(
-        egui::RichText::new(
-            "Minh bạch: Chỉ hoạt động khi bạn bấm mở phiên. Tự động ngắt khi đóng ứng dụng. Mặc định chế độ Chỉ xem (View-Only).",
-        )
-        .small()
-        .weak(),
-    );
-    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        theme::pill(ui, "🔒 View-only mặc định", theme::GREEN);
+        ui.label(
+            egui::RichText::new(
+                "Chỉ hoạt động khi bạn mở phiên • Tự ngắt khi đóng app • Không gửi dữ liệu ra ngoài",
+            )
+            .size(11.0)
+            .color(theme::MUTED),
+        );
+    });
+    ui.add_space(10.0);
 
     // Active connection banner
     if let Some(peer) = app.remote_peer.clone() {
-        egui::Frame::group(ui.style())
+        theme::glass()
             .fill(egui::Color32::from_rgba_unmultiplied(34, 197, 94, 30))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -47,7 +49,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
     ui.columns(2, |cols| {
         // Left: Host (Share via Wi-Fi)
-        egui::Frame::group(cols[0].style()).show(&mut cols[0], |ui| {
+        theme::glass().show(&mut cols[0], |ui| {
             ui.strong("📡 Máy cần hỗ trợ (Tạo mã mời Wi-Fi)");
             ui.separator();
             ui.label(format!("IP Wi-Fi của máy này: {}", app.local_ip));
@@ -117,7 +119,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         });
 
         // Right: Viewer (Connect via Invite Code)
-        egui::Frame::group(cols[1].style()).show(&mut cols[1], |ui| {
+        theme::glass().show(&mut cols[1], |ui| {
             ui.strong("🖥 Máy kỹ thuật viên (Nhập mã mời)");
             ui.separator();
             ui.horizontal(|ui| {
@@ -171,7 +173,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         if let Some(tex) = &app.remote_screen_tex {
             let mut control_click: Option<(f32, f32, bool)> = None;
             let mut control_move: Option<(f32, f32)> = None;
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            theme::glass().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong("📺 Màn hình từ xa (streaming)");
                     match &app.remote_host_state {
@@ -261,7 +263,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         } else if !app.remote_is_host && app.remote_handle.is_some() {
             // Connected but no frame yet: explain what is happening instead of
             // showing an empty area (this is the most common "không thấy màn hình" case).
-            egui::Frame::group(ui.style())
+            theme::glass()
                 .fill(egui::Color32::from_rgba_unmultiplied(234, 179, 8, 22))
                 .show(ui, |ui| {
                     ui.strong("📺 Chưa nhận được hình ảnh từ máy kia");
@@ -306,7 +308,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
         // Remote Health Report Summary
         if let Some(rep) = &app.remote_received_report {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            theme::glass().show(ui, |ui| {
                 ui.strong(format!(
                     "📋 Báo cáo sức khỏe từ máy {} ({})",
                     rep.hardware.hostname, rep.hardware.os_name
@@ -327,7 +329,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
         // Incoming file offer (accept required)
         if let Some(offer) = app.pending_file_offer.clone() {
-            egui::Frame::group(ui.style()).fill(egui::Color32::from_rgba_unmultiplied(234,179,8,30)).show(ui, |ui| {
+            theme::glass().fill(egui::Color32::from_rgba_unmultiplied(234,179,8,30)).show(ui, |ui| {
                 ui.strong("📎 Đối tác muốn gửi file");
                 ui.label(format!("{} ({} bytes)", offer.name, offer.size));
                 ui.horizontal(|ui| {
@@ -350,7 +352,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         }
 
         // Capture / record / send
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        theme::glass().show(ui, |ui| {
             ui.strong("📷 Chụp / Quay / Gửi cho kỹ thuật viên (cần chấp nhận)");
             ui.horizontal_wrapped(|ui| {
                 if ui.button("📸 Chụp màn hình & gửi").clicked() {
@@ -371,7 +373,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         ui.add_space(8.0);
 
         // Chat box
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        theme::glass().show(ui, |ui| {
             ui.strong("💬 Nhắn tin hỗ trợ trong phiên");
             egui::ScrollArea::vertical()
                 .max_height(100.0)

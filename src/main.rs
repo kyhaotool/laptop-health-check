@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod hw_extra;
 mod i18n;
 mod models;
 mod remote;
@@ -63,8 +64,8 @@ fn main() -> eframe::Result<()> {
     let start_minimized = arg_minimized || settings.start_minimized;
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1120.0, 740.0])
-        .with_min_inner_size([860.0, 560.0]);
+        .with_inner_size([1280.0, 800.0])
+        .with_min_inner_size([980.0, 620.0]);
     if start_minimized {
         viewport = viewport.with_visible(false).with_taskbar(false);
     }
@@ -75,7 +76,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Laptop Health Check Tool",
+        "Laptop Health Check Tool — v1.0.5 Demo",
         native_options,
         Box::new(move |cc| {
             configure_fonts(&cc.egui_ctx);

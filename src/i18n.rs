@@ -1,5 +1,6 @@
 use crate::models::Language;
 
+#[allow(dead_code)]
 pub struct Texts {
     pub app_title: &'static str,
     pub tab_dashboard: &'static str,

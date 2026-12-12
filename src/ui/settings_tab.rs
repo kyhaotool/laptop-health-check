@@ -1,14 +1,25 @@
 use crate::models::Language;
 use crate::storage;
-use crate::ui::HealthCheckApp;
+use crate::ui::{theme, HealthCheckApp};
 use crate::updater;
 use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
-    ui.heading("Cài đặt & Cam kết Minh bạch");
-    ui.add_space(8.0);
+    theme::section_label(ui, "Settings");
+    ui.label(
+        egui::RichText::new("Cài đặt, cập nhật & cam kết minh bạch")
+            .size(22.0)
+            .strong()
+            .color(theme::TEXT),
+    );
+    ui.label(
+        egui::RichText::new("Mọi thay đổi được lưu cục bộ trên máy này.")
+            .size(11.5)
+            .color(theme::MUTED),
+    );
+    ui.add_space(10.0);
 
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    theme::glass().show(ui, |ui| {
         ui.strong("Giao diện & Ngôn ngữ");
         ui.separator();
         ui.horizontal(|ui| {
@@ -16,12 +27,39 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             ui.radio_value(&mut app.lang, Language::Vi, "Tiếng Việt");
             ui.radio_value(&mut app.lang, Language::En, "English");
         });
-        ui.checkbox(&mut app.dark_mode, "Chế độ tối (Dark Mode)");
+        ui.label(
+            egui::RichText::new("Giao diện tối (Dark glassmorphism) — v1.0.5 demo")
+                .size(11.0)
+                .color(theme::MUTED),
+        );
     });
 
     ui.add_space(10.0);
 
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    theme::glass().show(ui, |ui| {
+        ui.strong("Xuất báo cáo");
+        ui.separator();
+        ui.label(
+            egui::RichText::new("Xuất kết quả quét gần nhất để lưu trữ hoặc gửi cho kỹ thuật viên.")
+                .size(11.5)
+                .color(theme::MUTED),
+        );
+        ui.horizontal(|ui| {
+            if ui.button("HTML/PDF").clicked() {
+                app.export_report_html();
+            }
+            if ui.button("CSV").clicked() {
+                app.export_report_csv();
+            }
+            if ui.button("JSON").clicked() {
+                app.export_report_json();
+            }
+        });
+    });
+
+    ui.add_space(10.0);
+
+    theme::glass().show(ui, |ui| {
         ui.strong("Chế độ chạy ngầm (tùy chọn, minh bạch)");
         ui.separator();
         ui.label("Mặc định TẮT. Chỉ bật khi bạn cần giám sát máy test.");
@@ -75,7 +113,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
     ui.add_space(10.0);
 
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    theme::glass().show(ui, |ui| {
         ui.strong("Cập nhật ứng dụng");
         ui.separator();
         ui.label(format!("Phiên bản hiện tại: v{}", updater::CURRENT_VERSION));
@@ -114,7 +152,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
     ui.add_space(10.0);
 
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    theme::glass().show(ui, |ui| {
         ui.strong("Nguyên tắc Bảo mật & Minh bạch");
         ui.separator();
         ui.label("1. Mặc định KHÔNG chạy ngầm. Chỉ chạy ngầm khi bạn tự bật công tắc ở trên.");

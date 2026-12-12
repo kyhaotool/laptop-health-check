@@ -2,15 +2,99 @@ use crate::models::{
     format_bytes, MAX_FILE_THRESHOLD_BYTES, SLIDER_MIN_FILE_THRESHOLD_BYTES,
 };
 use crate::scanner::files as file_scanner;
-use crate::ui::{FileSort, HealthCheckApp, SizeUnit};
+use crate::ui::{theme, FileSort, HealthCheckApp, SizeUnit};
 use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
-    ui.heading("Quét ổ cứng & Tệp tin (Ngưỡng từ 1 KB đến 10 GB)");
-    ui.add_space(6.0);
+    // Storage overview (live, no scan required)
+    let disks = app.live_disks.clone();
+    theme::glass().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("Tổng quan ổ cứng")
+                    .size(15.0)
+                    .strong()
+                    .color(theme::TEXT),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let smart = app
+                    .current_report
+                    .as_ref()
+                    .and_then(|r| r.hardware.smart_disks.first());
+                match smart {
+                    Some(d) => {
+                        let color = HealthCheckApp::health_color(d.level);
+                        theme::pill(ui, &format!("SMART: {}", d.health_status), color);
+                    }
+                    None => {
+                        theme::pill(ui, "SMART: chưa quét", theme::MUTED);
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        if disks.is_empty() {
+            ui.label(
+                egui::RichText::new("Đang đọc danh sách ổ đĩa...")
+                    .size(11.5)
+                    .color(theme::MUTED),
+            );
+        } else {
+            for disk in &disks {
+                if disk.total_bytes == 0 {
+                    continue;
+                }
+                let used = disk.total_bytes.saturating_sub(disk.available_bytes);
+                let pct = used as f32 / disk.total_bytes as f32;
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!("{} ({})", disk.mount_point, disk.file_system))
+                            .size(12.0)
+                            .strong()
+                            .color(theme::TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} / {}",
+                            format_bytes(used),
+                            format_bytes(disk.total_bytes)
+                        ))
+                        .size(10.5)
+                        .color(theme::MUTED),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(format!("{:.0}%", pct * 100.0))
+                                .size(10.5)
+                                .color(if pct > 0.9 { theme::AMBER } else { theme::CYAN }),
+                        );
+                    });
+                });
+                theme::progress(
+                    ui,
+                    pct,
+                    if pct > 0.9 { theme::AMBER } else { theme::CYAN },
+                    5.0,
+                );
+                ui.add_space(6.0);
+            }
+        }
+    });
+
+    ui.add_space(12.0);
+
+    ui.horizontal(|ui| {
+        theme::section_label(ui, "File Scanner");
+        ui.label(
+            egui::RichText::new("Ngưỡng 1 KB – 10 GB")
+                .size(10.5)
+                .color(theme::MUTED),
+        );
+    });
+    ui.add_space(4.0);
 
     // Configuration panel
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    theme::glass().show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label("Thư mục quét:");
             ui.text_edit_singleline(&mut app.scan_root);

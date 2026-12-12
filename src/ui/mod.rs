@@ -1,3 +1,4 @@
+pub mod battery_tab;
 pub mod dashboard;
 pub mod files_tab;
 pub mod hardware_tab;
@@ -5,11 +6,14 @@ pub mod history_tab;
 pub mod remote_tab;
 pub mod settings_tab;
 pub mod system_tab;
+pub mod theme;
+pub mod thermal_tab;
 
+use crate::hw_extra::HardwareExtra;
 use crate::i18n::t;
 use crate::models::{
-    HealthLevel, HistoryRecord, Language, ScanReport, TelemetryPoint, MAX_FILE_THRESHOLD_BYTES,
-    MIN_FILE_THRESHOLD_BYTES,
+    DiskInfo, HealthLevel, HistoryRecord, Language, ScanReport, TelemetryPoint,
+    MAX_FILE_THRESHOLD_BYTES, MIN_FILE_THRESHOLD_BYTES,
 };
 use crate::remote::{self, RemoteEvent, RemoteSessionHandle, DEFAULT_REMOTE_PORT};
 use crate::report;
@@ -22,15 +26,18 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
-use std::time::Instant;
-use sysinfo::{Components, System};
+use std::time::{Duration, Instant};
+use sysinfo::{Components, Disks, System};
+
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Dashboard,
-    Hardware,
-    Files,
-    System,
+    Battery,
+    Cpu,
+    Storage,
+    Thermal,
+    Diagnostics,
     Remote,
     History,
     Settings,
@@ -53,7 +60,6 @@ pub enum FileSort {
 
 pub struct HealthCheckApp {
     pub lang: Language,
-    pub dark_mode: bool,
     pub active_tab: Tab,
     pub is_admin: bool,
     pub show_admin_explain_modal: bool,
@@ -81,6 +87,14 @@ pub struct HealthCheckApp {
     pub tel_sys: System,
     pub last_tel_tick: Instant,
     pub telemetry: VecDeque<TelemetryPoint>,
+    pub last_max_temp_c: Option<f32>,
+    pub live_disks: Vec<DiskInfo>,
+    pub last_disk_tick: Instant,
+
+    // Battery / fan readings (refreshed in the background)
+    pub hw_extra: HardwareExtra,
+    pub hw_extra_rx: Option<Receiver<HardwareExtra>>,
+    pub hw_extra_last_check: Instant,
 
     // Files tab state
     pub file_search: String,
@@ -159,7 +173,6 @@ impl Default for HealthCheckApp {
 
         let mut app = Self {
             lang: Language::Vi,
-            dark_mode: false,
             active_tab: Tab::Dashboard,
             is_admin,
             show_admin_explain_modal: false,
@@ -175,7 +188,7 @@ impl Default for HealthCheckApp {
                 Local::now().format("%H:%M:%S"),
                 if settings.background_mode_enabled { "BẬT" } else { "TẮT" }
             )],
-            show_live_log_panel: true,
+            show_live_log_panel: false,
 
             scan_root: file_scanner::default_scan_root(),
             min_size_bytes: 500 * 1024 * 1024, // Default 500 MB (adjustable 1B - 10GB)
@@ -188,6 +201,12 @@ impl Default for HealthCheckApp {
             tel_sys,
             last_tel_tick: Instant::now(),
             telemetry: VecDeque::with_capacity(60),
+            last_max_temp_c: None,
+            live_disks: Vec::new(),
+            last_disk_tick: Instant::now() - Duration::from_secs(120),
+            hw_extra: HardwareExtra::default(),
+            hw_extra_rx: None,
+            hw_extra_last_check: Instant::now() - Duration::from_secs(120),
 
             file_search: String::new(),
             only_old_files: false,
@@ -725,6 +744,7 @@ impl HealthCheckApp {
                 .map(|c| c.temperature())
                 .filter(|&t| t > 0.0 && t < 150.0)
                 .reduce(f32::max);
+            self.last_max_temp_c = max_temp;
 
             if self.telemetry.len() >= 60 {
                 self.telemetry.pop_front();
@@ -735,6 +755,133 @@ impl HealthCheckApp {
                 ram_percent: ram_pct,
                 max_temp_c: max_temp,
             });
+        }
+    }
+
+    fn tick_hw_extra(&mut self) {
+        let mut done = None;
+        if let Some(rx) = &self.hw_extra_rx {
+            match rx.try_recv() {
+                Ok(extra) => done = Some(extra),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.hw_extra_rx = None;
+                }
+            }
+        }
+        if let Some(extra) = done {
+            self.hw_extra = extra;
+            self.hw_extra_rx = None;
+        }
+        if self.hw_extra_rx.is_none() && self.hw_extra_last_check.elapsed() >= Duration::from_secs(30)
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.hw_extra_rx = Some(rx);
+            self.hw_extra_last_check = Instant::now();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::hw_extra::read_extra());
+            });
+        }
+    }
+
+    fn tick_disks(&mut self) {
+        if self.last_disk_tick.elapsed() < Duration::from_secs(30) {
+            return;
+        }
+        self.last_disk_tick = Instant::now();
+        let list = Disks::new_with_refreshed_list();
+        self.live_disks = list
+            .iter()
+            .map(|d| DiskInfo {
+                name: d.name().to_string_lossy().to_string(),
+                mount_point: d.mount_point().to_string_lossy().to_string(),
+                file_system: d.file_system().to_string_lossy().to_string(),
+                total_bytes: d.total_space(),
+                available_bytes: d.available_space(),
+                is_removable: d.is_removable(),
+            })
+            .collect();
+    }
+
+    /// Approximate overall health score (0-100) using the latest scan and live sensors.
+    pub fn health_score(&self) -> (u8, HealthLevel) {
+        let mut score = 100.0_f32;
+
+        let total_ram = self.tel_sys.total_memory().max(1) as f32;
+        let ram_pct = self.tel_sys.used_memory() as f32 / total_ram * 100.0;
+        if ram_pct > 90.0 {
+            score -= 10.0;
+        } else if ram_pct > 80.0 {
+            score -= 6.0;
+        } else if ram_pct > 70.0 {
+            score -= 3.0;
+        }
+
+        if let Some(temp) = self.last_max_temp_c {
+            if temp >= 90.0 {
+                score -= 14.0;
+            } else if temp >= 80.0 {
+                score -= 8.0;
+            } else if temp >= 72.0 {
+                score -= 4.0;
+            }
+        }
+
+        if let Some(battery) = &self.hw_extra.battery {
+            match battery.health_percent {
+                Some(h) if h < 60.0 => score -= 16.0,
+                Some(h) if h < 80.0 => score -= 8.0,
+                _ => {}
+            }
+            if battery.percent.map_or(false, |p| p < 15.0) {
+                score -= 4.0;
+            }
+        }
+
+        if let Some(rep) = &self.current_report {
+            for disk in &rep.hardware.smart_disks {
+                score -= match disk.level {
+                    HealthLevel::Critical => 14.0,
+                    HealthLevel::Warning => 6.0,
+                    _ => 0.0,
+                };
+            }
+            if let Some(sys) = &rep.system {
+                for level in [sys.chkdsk_level, sys.sfc_level, sys.dism_level] {
+                    score -= match level {
+                        HealthLevel::Critical => 8.0,
+                        HealthLevel::Warning => 3.0,
+                        _ => 0.0,
+                    };
+                }
+                if sys.events.iter().any(|e| e.severity == HealthLevel::Critical) {
+                    score -= 4.0;
+                }
+            }
+        }
+
+        let score = score.clamp(0.0, 100.0).round() as u8;
+        let level = if score >= 85 {
+            HealthLevel::Good
+        } else if score >= 65 {
+            HealthLevel::Warning
+        } else {
+            HealthLevel::Critical
+        };
+        (score, level)
+    }
+
+    pub fn tab_meta(tab: Tab) -> (&'static str, &'static str) {
+        match tab {
+            Tab::Dashboard => ("Dashboard", "Tổng quan sức khỏe laptop theo thời gian thực"),
+            Tab::Battery => ("Battery Health", "Dung lượng, độ chai và nhiệt độ pin"),
+            Tab::Cpu => ("CPU & Performance", "Tải CPU, RAM và biểu đồ hiệu năng"),
+            Tab::Storage => ("Storage & SSD", "Dung lượng ổ đĩa, SMART và tệp lớn"),
+            Tab::Thermal => ("Thermal & Cooling", "Nhiệt độ cảm biến và tốc độ quạt"),
+            Tab::Diagnostics => ("Diagnostics & Scan", "Quét phần cứng, hệ thống và tệp tin"),
+            Tab::Remote => ("Remote Support", "Chia sẻ màn hình qua Wi-Fi, chỉ khi bạn đồng ý"),
+            Tab::History => ("History", "Các lần quét đã lưu trên máy"),
+            Tab::Settings => ("Settings", "Cài đặt, cập nhật và quyền riêng tư"),
         }
     }
 
@@ -823,11 +970,7 @@ impl HealthCheckApp {
 
 impl eframe::App for HealthCheckApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.set_visuals(if self.dark_mode {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        });
+        theme::apply(ctx);
 
         // Close-to-background behavior (explicit user opt-in)
         if ctx.input(|i| i.viewport().close_requested()) && self.background_mode_enabled {
@@ -841,6 +984,8 @@ impl eframe::App for HealthCheckApp {
         self.poll_scan_messages();
         self.poll_remote_events(ctx);
         self.tick_telemetry();
+        self.tick_hw_extra();
+        self.tick_disks();
         self.maybe_run_auto_scan();
         self.poll_update_check();
         ctx.request_repaint_after(std::time::Duration::from_millis(
@@ -854,139 +999,274 @@ impl eframe::App for HealthCheckApp {
         ));
 
         let tx = t(self.lang);
+        let (score, level) = self.health_score();
+        let (page_title, page_sub) = Self::tab_meta(self.active_tab);
 
-        // Top Bar
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.heading(tx.app_title);
-                ui.separator();
+        // Left Navigation Sidebar
+        egui::SidePanel::left("sidebar")
+            .resizable(false)
+            .exact_width(234.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::SIDEBAR)
+                    .inner_margin(egui::Margin::symmetric(14.0, 16.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    theme::logo(ui);
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.add_space(3.0);
+                        ui.label(
+                            egui::RichText::new("LAPTOP HEALTH")
+                                .size(14.5)
+                                .strong()
+                                .color(egui::Color32::WHITE),
+                        );
+                        ui.label(
+                            egui::RichText::new("CHECK TOOL")
+                                .size(9.5)
+                                .strong()
+                                .color(theme::CYAN),
+                        );
+                    });
+                });
+                ui.add_space(8.0);
+                theme::pill(ui, "v1.0.5 demo", theme::CYAN_BRIGHT);
+                ui.add_space(14.0);
+                theme::section_label(ui, "Workspace");
+                ui.add_space(4.0);
 
-                // Admin badge + 1-time elevation button
-                if self.is_admin {
-                    ui.colored_label(egui::Color32::from_rgb(34, 197, 94), tx.admin_active);
-                } else {
-                    ui.colored_label(egui::Color32::from_rgb(234, 179, 8), tx.admin_inactive);
-                    if ui.button(tx.btn_request_admin).clicked() {
-                        self.show_admin_explain_modal = true;
-                        self.admin_error = None;
+                let nav_height = (ui.available_height() - 96.0).max(200.0);
+                egui::ScrollArea::vertical()
+                    .max_height(nav_height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let tabs = [
+                            (Tab::Dashboard, "🏠", "Dashboard", "Tổng quan"),
+                            (Tab::Battery, "🔋", "Battery Health", "Pin"),
+                            (Tab::Cpu, "🖥", "CPU & Performance", "Hiệu năng"),
+                            (Tab::Storage, "💾", "Storage & SSD", "Ổ cứng"),
+                            (Tab::Thermal, "♨", "Thermal & Cooling", "Nhiệt độ"),
+                            (Tab::Diagnostics, "✚", "Diagnostics & Scan", "Chẩn đoán"),
+                            (Tab::Remote, "📡", "Remote Support", "Hỗ trợ Wi-Fi"),
+                            (Tab::History, "🕘", "History", "Lịch sử"),
+                            (Tab::Settings, "⚙", "Settings", "Cài đặt"),
+                        ];
+                        for (tab, glyph, label, sub) in tabs {
+                            if theme::nav_item(ui, glyph, label, sub, self.active_tab == tab)
+                                .clicked()
+                            {
+                                self.active_tab = tab;
+                            }
+                            ui.add_space(2.0);
+                        }
+                    });
+
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.label(
+                        egui::RichText::new("🔒 Dữ liệu chỉ lưu trên máy này")
+                            .size(10.0)
+                            .color(theme::FAINT),
+                    );
+                    ui.add_space(6.0);
+
+                    if self.is_admin {
+                        theme::pill(ui, "● ADMIN đã bật", theme::GREEN);
+                    } else {
+                        let resp = ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("⚠ Cấp quyền Admin (1 lần)")
+                                        .size(11.5)
+                                        .color(theme::AMBER),
+                                )
+                                .fill(theme::a(theme::AMBER, 18))
+                                .stroke(egui::Stroke::new(1.0_f32, theme::a(theme::AMBER, 70)))
+                                .rounding(egui::Rounding::same(10.0)),
+                            )
+                            .on_hover_text(tx.btn_request_admin);
+                        if resp.clicked() {
+                            self.show_admin_explain_modal = true;
+                            self.admin_error = None;
+                        }
                     }
-                }
-
-                ui.separator();
-                let (bg_text, bg_color) = if self.background_mode_enabled {
-                    ("Chạy ngầm: BẬT", egui::Color32::from_rgb(34, 197, 94))
-                } else {
-                    ("Chạy ngầm: TẮT", egui::Color32::from_rgb(148, 163, 184))
-                };
-                ui.colored_label(bg_color, bg_text);
-                if self.background_mode_enabled && self.auto_scan_enabled {
-                    ui.label(format!("(tự quét mỗi {} phút)", self.auto_scan_interval_minutes));
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button(if self.dark_mode { "☀ Light" } else { "🌙 Dark" })
-                        .clicked()
-                    {
-                        self.dark_mode = !self.dark_mode;
-                    }
-                    if ui
-                        .button(match self.lang {
-                            Language::Vi => "🌐 VI",
-                            Language::En => "🌐 EN",
-                        })
-                        .clicked()
-                    {
-                        self.lang = match self.lang {
-                            Language::Vi => Language::En,
-                            Language::En => Language::Vi,
-                        };
-                    }
-                    ui.checkbox(&mut self.show_live_log_panel, "Live Log");
+                    ui.add_space(8.0);
                 });
             });
-            ui.label(
-                egui::RichText::new(tx.transparency_banner)
-                    .small()
-                    .weak(),
-            );
-            ui.add_space(2.0);
-        });
+
+        // Header
+        egui::TopBottomPanel::top("app_header")
+            .exact_height(72.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(egui::Color32::from_rgba_unmultiplied(9, 15, 33, 242))
+                    .inner_margin(egui::Margin::symmetric(22.0, 10.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(page_title)
+                                .size(20.0)
+                                .strong()
+                                .color(theme::TEXT),
+                        );
+                        ui.label(
+                            egui::RichText::new(page_sub).size(11.5).color(theme::MUTED),
+                        );
+                    });
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        theme::pill(
+                            ui,
+                            &format!("● {} {}%", self.health_label(level), score),
+                            Self::health_color(level),
+                        );
+
+                        if ui
+                            .selectable_label(
+                                self.show_live_log_panel,
+                                egui::RichText::new("☰ Nhật ký").size(12.0),
+                            )
+                            .on_hover_text(tx.live_log_title)
+                            .clicked()
+                        {
+                            self.show_live_log_panel = !self.show_live_log_panel;
+                        }
+
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(match self.lang {
+                                        Language::Vi => "VI",
+                                        Language::En => "EN",
+                                    })
+                                    .size(12.0),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text("Đổi ngôn ngữ")
+                            .clicked()
+                        {
+                            self.lang = match self.lang {
+                                Language::Vi => Language::En,
+                                Language::En => Language::Vi,
+                            };
+                        }
+
+                    });
+                });
+                let rect = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(rect.left(), rect.bottom() + 8.0),
+                        egui::pos2(rect.right(), rect.bottom() + 8.0),
+                    ],
+                    egui::Stroke::new(1.0_f32, theme::a(theme::CYAN, 32)),
+                );
+            });
 
         // Bottom Live Log Panel
         if self.show_live_log_panel {
             egui::TopBottomPanel::bottom("live_log_panel")
                 .resizable(true)
-                .default_height(130.0)
-                .min_height(80.0)
+                .default_height(140.0)
+                .min_height(90.0)
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::BG_DEEP)
+                        .inner_margin(egui::Margin::symmetric(22.0, 12.0)),
+                )
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        ui.strong(tx.live_log_title);
-                        if let Some(toast) = &self.status_toast {
-                            ui.separator();
-                            ui.colored_label(egui::Color32::from_rgb(59, 130, 246), toast);
-                        }
+                        theme::section_label(ui, "Live Log");
+                        ui.label(
+                            egui::RichText::new(tx.live_log_title)
+                                .size(11.0)
+                                .color(theme::MUTED),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.small_button("✕").on_hover_text("Ẩn nhật ký").clicked() {
+                                    self.show_live_log_panel = false;
+                                }
+                            },
+                        );
                     });
                     egui::ScrollArea::vertical()
                         .stick_to_bottom(true)
+                        .auto_shrink([false, false])
                         .show(ui, |ui| {
                             for line in &self.live_logs {
-                                ui.monospace(line);
+                                ui.label(
+                                    egui::RichText::new(line)
+                                        .monospace()
+                                        .size(11.5)
+                                        .color(theme::MUTED),
+                                );
                             }
                         });
                 });
         }
 
-        // Left Navigation Sidebar
-        egui::SidePanel::left("sidebar")
-            .resizable(false)
-            .default_width(185.0)
+        // Main Content
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
+            )
             .show(ctx, |ui| {
-                ui.add_space(8.0);
-                let tabs = [
-                    (Tab::Dashboard, tx.tab_dashboard),
-                    (Tab::Hardware, tx.tab_hardware),
-                    (Tab::Files, tx.tab_files),
-                    (Tab::System, tx.tab_system),
-                    (Tab::Remote, tx.tab_remote),
-                    (Tab::History, tx.tab_history),
-                    (Tab::Settings, tx.tab_settings),
-                ];
-                for (tab, label) in tabs {
-                    let selected = self.active_tab == tab;
-                    if ui
-                        .selectable_label(selected, egui::RichText::new(label).size(14.0))
-                        .clicked()
-                    {
-                        self.active_tab = tab;
-                    }
-                    ui.add_space(4.0);
-                }
-
-                ui.separator();
-                ui.add_space(4.0);
-                if ui.button(tx.export_html).clicked() {
-                    self.export_report_html();
-                }
-                if ui.button(tx.export_csv).clicked() {
-                    self.export_report_csv();
-                }
-                if ui.button(tx.export_json).clicked() {
-                    self.export_report_json();
+                theme::paint_background(ui);
+                match self.active_tab {
+                    Tab::Dashboard => dashboard::show(self, ui),
+                    Tab::Battery => battery_tab::show(self, ui),
+                    Tab::Cpu => hardware_tab::show(self, ui),
+                    Tab::Storage => files_tab::show(self, ui),
+                    Tab::Thermal => thermal_tab::show(self, ui),
+                    Tab::Diagnostics => system_tab::show(self, ui),
+                    Tab::Remote => remote_tab::show(self, ui),
+                    Tab::History => history_tab::show(self, ui),
+                    Tab::Settings => settings_tab::show(self, ui),
                 }
             });
 
-        // Main Content
-        egui::CentralPanel::default().show(ctx, |ui| match self.active_tab {
-            Tab::Dashboard => dashboard::show(self, ui),
-            Tab::Hardware => hardware_tab::show(self, ui),
-            Tab::Files => files_tab::show(self, ui),
-            Tab::System => system_tab::show(self, ui),
-            Tab::Remote => remote_tab::show(self, ui),
-            Tab::History => history_tab::show(self, ui),
-            Tab::Settings => settings_tab::show(self, ui),
-        });
+        // Toast
+        if let Some(toast) = self.status_toast.clone() {
+            let mut dismiss = false;
+            egui::Area::new(egui::Id::new("status_toast"))
+                .anchor(egui::Align2::RIGHT_BOTTOM, [-18.0, -18.0])
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    egui::Frame::none()
+                        .fill(egui::Color32::from_rgba_unmultiplied(15, 24, 46, 246))
+                        .stroke(egui::Stroke::new(1.0_f32, theme::a(theme::CYAN, 110)))
+                        .rounding(egui::Rounding::same(12.0))
+                        .inner_margin(egui::Margin::symmetric(14.0, 9.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new("ℹ")
+                                        .size(14.0)
+                                        .color(theme::CYAN_BRIGHT),
+                                );
+                                ui.label(
+                                    egui::RichText::new(&toast)
+                                        .size(12.0)
+                                        .color(theme::TEXT),
+                                );
+                                if ui.small_button("✕").clicked() {
+                                    dismiss = true;
+                                }
+                            });
+                        });
+                });
+            if dismiss {
+                self.status_toast = None;
+            }
+        }
 
         // UAC / Polkit Elevation Explanation Modal (Transparency Rule)
         if self.show_admin_explain_modal {
@@ -1017,5 +1297,6 @@ impl eframe::App for HealthCheckApp {
                     });
                 });
         }
+
     }
 }
