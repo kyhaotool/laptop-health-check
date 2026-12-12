@@ -130,6 +130,7 @@ pub struct HealthCheckApp {
     pub remote_peer: Option<String>,
     pub remote_status: String,
     pub remote_screen_tex: Option<egui::TextureHandle>,
+    pub remote_last_frame: Option<(usize, usize, Vec<u8>)>,
     pub remote_received_report: Option<ScanReport>,
     pub remote_chat_log: Vec<String>,
     pub remote_chat_input: String,
@@ -217,6 +218,7 @@ impl Default for HealthCheckApp {
             remote_peer: None,
             remote_status: String::new(),
             remote_screen_tex: None,
+            remote_last_frame: None,
             remote_received_report: None,
             remote_chat_log: Vec::new(),
             remote_chat_input: String::new(),
@@ -512,6 +514,7 @@ impl HealthCheckApp {
                             color_img,
                             egui::TextureOptions::LINEAR,
                         ));
+                        self.remote_last_frame = Some((width, height, rgba));
                     }
                     RemoteEvent::ReportReceived(rep) => {
                         self.remote_received_report = Some(*rep);

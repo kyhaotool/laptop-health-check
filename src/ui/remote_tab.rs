@@ -193,6 +193,30 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     }
                 }
                 ui.small("Kỹ thuật viên: click/đúp trên màn hình để điều khiển (máy bên kia phải bật cho phép).");
+                ui.horizontal(|ui| {
+                    if ui.button("📸 Lưu ảnh màn hình").clicked() {
+                        if let Some((w,h,rgba)) = &app.remote_last_frame {
+                            let img = image::RgbaImage::from_raw(*w as u32, *h as u32, rgba.clone());
+                            if let Some(img) = img {
+                                let name = format!("remote_screenshot_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+                                let path = std::env::temp_dir().join(&name);
+                                match img.save(&path) {
+                                    Ok(_) => { app.status_toast = Some(format!("Đã lưu ảnh: {}", path.display())); }
+                                    Err(e) => { app.status_toast = Some(format!("Lỗi lưu ảnh: {}", e)); }
+                                }
+                            }
+                        } else {
+                            app.status_toast = Some("Chưa có frame màn hình để lưu.".to_string());
+                        }
+                    }
+                    if ui.button("📁 Mở thư mục ảnh").clicked() {
+                        let dir = std::env::temp_dir();
+                        #[cfg(target_os = "windows")]
+                        { let _ = std::process::Command::new("explorer").arg(&dir).spawn(); }
+                        #[cfg(not(target_os = "windows"))]
+                        { let _ = std::process::Command::new("xdg-open").arg(&dir).spawn(); }
+                    }
+                });
             });
 
             if let Some((x, y, dbl)) = control_click {
