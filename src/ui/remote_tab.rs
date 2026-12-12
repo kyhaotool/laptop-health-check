@@ -173,6 +173,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         if let Some(tex) = &app.remote_screen_tex {
             let mut control_click: Option<(f32, f32, bool)> = None;
             let mut control_move: Option<(f32, f32)> = None;
+            let mut toast: Option<String> = None;
             theme::glass().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong("📺 Màn hình từ xa (streaming)");
@@ -226,12 +227,12 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                                 let name = format!("remote_screenshot_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S"));
                                 let path = std::env::temp_dir().join(&name);
                                 match img.save(&path) {
-                                    Ok(_) => { app.status_toast = Some(format!("Đã lưu ảnh: {}", path.display())); }
-                                    Err(e) => { app.status_toast = Some(format!("Lỗi lưu ảnh: {}", e)); }
+                                    Ok(_) => { toast = Some(format!("Đã lưu ảnh: {}", path.display())); }
+                                    Err(e) => { toast = Some(format!("Lỗi lưu ảnh: {}", e)); }
                                 }
                             }
                         } else {
-                            app.status_toast = Some("Chưa có frame màn hình để lưu.".to_string());
+                            toast = Some("Chưa có frame màn hình để lưu.".to_string());
                         }
                     }
                     if ui.button("📁 Mở thư mục ảnh").clicked() {
@@ -243,6 +244,10 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     }
                 });
             });
+
+            if let Some(t) = toast {
+                app.notify(t);
+            }
 
             if let Some((x, y, dbl)) = control_click {
                 if let Some(h) = &app.remote_handle {
@@ -338,7 +343,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                             let _ = h.tx.send(OutgoingMsg::FileAccept(offer.id.clone()));
                         }
                         app.pending_file_offer = None;
-                        app.status_toast = Some("Đã chấp nhận, đang nhận file...".to_string());
+                        app.notify("Đã chấp nhận, đang nhận file...".to_string());
                     }
                     if ui.button("❌ Từ chối").clicked() {
                         if let Some(h) = &app.remote_handle {

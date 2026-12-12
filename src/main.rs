@@ -83,7 +83,7 @@ fn main() -> eframe::Result<()> {
             let mut app = HealthCheckApp::default();
             if start_minimized {
                 app.show_window = false;
-                app.status_toast = Some("Đang chạy ở chế độ ẩn (--minimized).".to_string());
+                app.notify("Đang chạy ở chế độ ẩn (--minimized).".to_string());
             }
             Ok(Box::new(app))
         }),

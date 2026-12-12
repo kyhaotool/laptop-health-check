@@ -119,6 +119,10 @@ pub struct HealthCheckApp {
 
     // General toast
     pub status_toast: Option<String>,
+    /// Every toast that was shown, persisted so it can be reviewed later.
+    pub notifications: Vec<crate::models::NotificationEntry>,
+    pub notifications_unread: usize,
+    pub show_notifications_panel: bool,
 
     // Background mode (explicit user toggle; no hidden background service)
     pub background_mode_enabled: bool,
@@ -236,6 +240,9 @@ impl Default for HealthCheckApp {
             compare_b: None,
 
             status_toast: None,
+            notifications: storage::load_notifications(),
+            notifications_unread: 0,
+            show_notifications_panel: false,
 
             background_mode_enabled: settings.background_mode_enabled,
             auto_scan_enabled: settings.auto_scan_enabled,
@@ -283,6 +290,23 @@ impl Default for HealthCheckApp {
 }
 
 impl HealthCheckApp {
+    /// Show a toast and keep it in the persisted notifications history.
+    pub fn notify(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        self.notify(message.clone());
+        self.notifications.push(crate::models::NotificationEntry {
+            timestamp: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            message,
+        });
+        const MAX_NOTIFICATIONS: usize = 200;
+        if self.notifications.len() > MAX_NOTIFICATIONS {
+            let extra = self.notifications.len() - MAX_NOTIFICATIONS;
+            self.notifications.drain(0..extra);
+        }
+        self.notifications_unread += 1;
+        let _ = storage::save_notifications(&self.notifications);
+    }
+
     pub fn set_threshold_bytes(&mut self, bytes: u64) {
         let clamped = bytes.clamp(MIN_FILE_THRESHOLD_BYTES, MAX_FILE_THRESHOLD_BYTES);
         self.min_size_bytes = clamped;
@@ -322,10 +346,10 @@ impl HealthCheckApp {
 
     pub fn start_self_update(&mut self) {
         let Some(info) = self.update_available.clone() else {
-            self.status_toast = Some("Chưa có bản cập nhật. Bấm 'Kiểm tra cập nhật' trước.".to_string());
+            self.notify("Chưa có bản cập nhật. Bấm 'Kiểm tra cập nhật' trước.".to_string());
             return;
         };
-        self.status_toast = Some("Đang tải bản cập nhật...".to_string());
+        self.notify("Đang tải bản cập nhật...".to_string());
         std::thread::spawn(move || {
             // Run download+apply; apply_update exits process on success.
             if let Err(e) = crate::updater::download_and_apply_update(&info) {
@@ -402,10 +426,10 @@ impl HealthCheckApp {
         };
         match storage::save_settings(&s) {
             Ok(_) => {
-                self.status_toast = Some("Đã lưu cài đặt.".to_string());
+                self.notify("Đã lưu cài đặt.".to_string());
             }
             Err(e) => {
-                self.status_toast = Some(e);
+                self.notify(e);
             }
         }
         self.persist_runtime_status();
@@ -505,6 +529,7 @@ impl HealthCheckApp {
 
     fn poll_scan_messages(&mut self) {
         let mut finished = false;
+        let mut pending_toast: Option<String> = None;
         if let Some(rx) = &self.scan_rx {
             while let Ok(msg) = rx.try_recv() {
                 match msg {
@@ -552,13 +577,16 @@ impl HealthCheckApp {
                         self.is_scanning = false;
                         self.progress = 1.0;
                         self.progress_label = "Hoàn tất!".to_string();
-                        self.status_toast = Some(format!("Quét hoàn tất lúc {}{}", ts, saved_msg));
+                        pending_toast = Some(format!("Quét hoàn tất lúc {}{}", ts, saved_msg));
                         self.live_logs.push(format!("[{}] Quét hoàn tất{}", ts, saved_msg));
                         self.persist_runtime_status();
                         finished = true;
                     }
                 }
             }
+        }
+        if let Some(msg) = pending_toast {
+            self.notify(msg);
         }
         if finished {
             self.scan_rx = None;
@@ -575,7 +603,7 @@ impl HealthCheckApp {
             std::process::Command::new("bash").args(["-lc", &format!("grim '{}' || gnome-screenshot -f '{}' || import -window root '{}'", path.display(), path.display(), path.display())]).status().map(|s|s.success()).unwrap_or(false)
         };
         if !ok || !path.exists() {
-            self.status_toast = Some("Không chụp được màn hình (cần grim/gnome-screenshot/ImageMagick).".to_string());
+            self.notify("Không chụp được màn hình (cần grim/gnome-screenshot/ImageMagick).".to_string());
             return;
         }
         self.offer_file(path.to_string_lossy().to_string());
@@ -589,7 +617,7 @@ impl HealthCheckApp {
             std::process::Command::new("ffmpeg").args(["-y","-f","v4l2","-i","/dev/video0","-frames:v","1", path.to_str().unwrap_or("camera.jpg")]).status().map(|s|s.success()).unwrap_or(false)
         };
         if !ok || !path.exists() {
-            self.status_toast = Some("Không chụp được camera (cần ffmpeg và camera).".to_string());
+            self.notify("Không chụp được camera (cần ffmpeg và camera).".to_string());
             return;
         }
         self.offer_file(path.to_string_lossy().to_string());
@@ -601,7 +629,7 @@ impl HealthCheckApp {
             let _ = child.wait();
             let p = self.screen_recording_path.take();
             if let Some(path) = p {
-                self.status_toast = Some(format!("Đã dừng quay: {}", path));
+                self.notify(format!("Đã dừng quay: {}", path));
                 self.offer_file(path);
             }
             return;
@@ -616,27 +644,27 @@ impl HealthCheckApp {
             Ok(c) => {
                 self.screen_recording_path = Some(path.to_string_lossy().to_string());
                 self.screen_recording_child = Some(c);
-                self.status_toast = Some("Đang quay màn hình... bấm lại để dừng và gửi.".to_string());
+                self.notify("Đang quay màn hình... bấm lại để dừng và gửi.".to_string());
             }
-            Err(e) => { self.status_toast = Some(format!("Không quay được (cần ffmpeg): {}", e)); }
+            Err(e) => { self.notify(format!("Không quay được (cần ffmpeg): {}", e)); }
         }
     }
 
     fn offer_file(&mut self, path: String) {
         let Some(h) = &self.remote_handle else {
-            self.status_toast = Some("Chưa có phiên kết nối để gửi file.".to_string());
+            self.notify("Chưa có phiên kết nối để gửi file.".to_string());
             return;
         };
         let meta = match std::fs::metadata(&path) {
             Ok(m) => m,
-            Err(e) => { self.status_toast = Some(format!("Không đọc được file: {}", e)); return; }
+            Err(e) => { self.notify(format!("Không đọc được file: {}", e)); return; }
         };
         let name = std::path::Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or("file.bin").to_string();
         let id = format!("{:x}", chrono::Local::now().timestamp_nanos_opt().unwrap_or(0));
         let offer = crate::remote::FileOffer { id, name: name.clone(), size: meta.len() };
         self.outgoing_file_path = Some(path.clone());
         let _ = h.tx.send(crate::remote::OutgoingMsg::FileOffer(offer));
-        self.status_toast = Some(format!("Đã gửi yêu cầu gửi file '{}' (chờ đối tác chấp nhận).", name));
+        self.notify(format!("Đã gửi yêu cầu gửi file '{}' (chờ đối tác chấp nhận).", name));
     }
 
     pub fn stop_remote_session(&mut self) {
@@ -653,6 +681,7 @@ impl HealthCheckApp {
 
     fn poll_remote_events(&mut self, ctx: &egui::Context) {
         let mut should_clear = false;
+        let mut pending_toast: Option<String> = None;
         let is_host = self.remote_is_host;
         if let Some(h) = &self.remote_handle {
             while let Ok(ev) = h.rx.try_recv() {
@@ -728,7 +757,7 @@ impl HealthCheckApp {
                     }
                     RemoteEvent::FileReceived { offer, path } => {
                         self.remote_chat_log.push(format!("Đã nhận file {} -> {}", offer.name, path));
-                        self.status_toast = Some(format!("Đã nhận file: {}", path));
+                        pending_toast = Some(format!("Đã nhận file: {}", path));
                     }
                     RemoteEvent::Error(err) => {
                         self.remote_status = format!("Lỗi: {}", err);
@@ -737,6 +766,9 @@ impl HealthCheckApp {
                     }
                 }
             }
+        }
+        if let Some(msg) = pending_toast {
+            self.notify(msg);
         }
         if should_clear {
             self.remote_handle = None;
@@ -974,7 +1006,7 @@ impl HealthCheckApp {
 
     pub fn export_report_html(&mut self) {
         let Some(rep) = &self.current_report else {
-            self.status_toast = Some("Vui lòng quét máy trước khi xuất báo cáo.".to_string());
+            self.notify("Vui lòng quét máy trước khi xuất báo cáo.".to_string());
             return;
         };
         let default_name = format!(
@@ -988,16 +1020,16 @@ impl HealthCheckApp {
         {
             match report::export_html(rep, &path) {
                 Ok(_) => {
-                    self.status_toast = Some(format!("Đã xuất báo cáo HTML: {}", path.display()));
+                    self.notify(format!("Đã xuất báo cáo HTML: {}", path.display()));
                 }
-                Err(e) => self.status_toast = Some(e),
+                Err(e) => self.notify(e),
             }
         }
     }
 
     pub fn export_report_csv(&mut self) {
         let Some(rep) = &self.current_report else {
-            self.status_toast = Some("Vui lòng quét máy trước khi xuất CSV.".to_string());
+            self.notify("Vui lòng quét máy trước khi xuất CSV.".to_string());
             return;
         };
         let default_name = format!("ScannedFiles_{}.csv", rep.timestamp.format("%Y%m%d_%H%M%S"));
@@ -1008,16 +1040,16 @@ impl HealthCheckApp {
         {
             match report::export_files_csv(rep, &path) {
                 Ok(_) => {
-                    self.status_toast = Some(format!("Đã xuất CSV: {}", path.display()));
+                    self.notify(format!("Đã xuất CSV: {}", path.display()));
                 }
-                Err(e) => self.status_toast = Some(e),
+                Err(e) => self.notify(e),
             }
         }
     }
 
     pub fn export_report_json(&mut self) {
         let Some(rep) = &self.current_report else {
-            self.status_toast = Some("Vui lòng quét máy trước khi xuất JSON.".to_string());
+            self.notify("Vui lòng quét máy trước khi xuất JSON.".to_string());
             return;
         };
         let default_name = format!("LaptopHealth_{}.json", rep.timestamp.format("%Y%m%d_%H%M%S"));
@@ -1028,9 +1060,9 @@ impl HealthCheckApp {
         {
             match report::export_json(rep, &path) {
                 Ok(_) => {
-                    self.status_toast = Some(format!("Đã xuất JSON: {}", path.display()));
+                    self.notify(format!("Đã xuất JSON: {}", path.display()));
                 }
-                Err(e) => self.status_toast = Some(e),
+                Err(e) => self.notify(e),
             }
         }
     }
@@ -1045,7 +1077,7 @@ impl eframe::App for HealthCheckApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             self.show_window = false;
-            self.status_toast = Some("Đang chạy ngầm (đã thu nhỏ cửa sổ).".to_string());
+            self.notify("Đang chạy ngầm (đã thu nhỏ cửa sổ).".to_string());
             self.persist_runtime_status();
         }
 
@@ -1193,6 +1225,25 @@ impl eframe::App for HealthCheckApp {
                             Self::health_color(level),
                         );
 
+                        let bell = if self.notifications_unread > 0 {
+                            format!("🔔 {}", self.notifications_unread)
+                        } else {
+                            "🔔".to_string()
+                        };
+                        if ui
+                            .selectable_label(
+                                self.show_notifications_panel,
+                                egui::RichText::new(bell).size(12.0),
+                            )
+                            .on_hover_text("Thông báo đã hiển thị")
+                            .clicked()
+                        {
+                            self.show_notifications_panel = !self.show_notifications_panel;
+                            if self.show_notifications_panel {
+                                self.notifications_unread = 0;
+                            }
+                        }
+
                         if ui
                             .selectable_label(
                                 self.show_live_log_panel,
@@ -1339,6 +1390,69 @@ impl eframe::App for HealthCheckApp {
             if dismiss {
                 self.status_toast = None;
             }
+        }
+
+        // Notifications history panel
+        if self.show_notifications_panel {
+            let mut open = self.show_notifications_panel;
+            egui::Window::new("Thông báo")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(true)
+                .default_width(480.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(format!(
+                            "{} thông báo đã lưu trên máy",
+                            self.notifications.len()
+                        ));
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui
+                                    .add_enabled(
+                                        !self.notifications.is_empty(),
+                                        egui::Button::new("Xoá tất cả"),
+                                    )
+                                    .clicked()
+                                {
+                                    self.notifications.clear();
+                                    let _ = storage::save_notifications(&self.notifications);
+                                }
+                            },
+                        );
+                    });
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .max_height(380.0)
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            if self.notifications.is_empty() {
+                                ui.label(
+                                    egui::RichText::new("Chưa có thông báo nào.")
+                                        .size(11.5)
+                                        .color(theme::MUTED),
+                                );
+                            }
+                            for n in &self.notifications {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(&n.timestamp)
+                                            .size(10.5)
+                                            .monospace()
+                                            .color(theme::FAINT),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(&n.message)
+                                            .size(12.0)
+                                            .color(theme::TEXT),
+                                    );
+                                });
+                            }
+                        });
+                });
+            self.show_notifications_panel = open;
         }
 
         // UAC / Polkit Elevation Explanation Modal (Transparency Rule)

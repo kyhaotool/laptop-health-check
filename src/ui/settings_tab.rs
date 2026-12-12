@@ -137,12 +137,12 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 if ui.button("⬇ Chỉ tải file").clicked() {
                     let url = info.download_url.clone().unwrap_or(info.url.clone());
                     if let Err(e) = updater::open_url(&url) {
-                        app.status_toast = Some(e);
+                        app.notify(e);
                     }
                 }
                 if ui.button("Mở trang Release").clicked() {
                     if let Err(e) = updater::open_url(&info.url) {
-                        app.status_toast = Some(e);
+                        app.notify(e);
                     }
                 }
             });

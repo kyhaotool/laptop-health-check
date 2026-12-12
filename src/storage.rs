@@ -1,4 +1,4 @@
-use crate::models::{HistoryRecord, ScanReport};
+use crate::models::{HistoryRecord, NotificationEntry, ScanReport};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -19,6 +19,12 @@ pub fn default_status_path() -> PathBuf {
     let base = default_data_dir();
     let _ = std::fs::create_dir_all(&base);
     base.join("runtime_status.json")
+}
+
+pub fn default_notifications_path() -> PathBuf {
+    let base = default_data_dir();
+    let _ = std::fs::create_dir_all(&base);
+    base.join("notifications.json")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +91,20 @@ pub fn save_runtime_status(status: &RuntimeStatus) -> Result<(), String> {
     let path = default_status_path();
     let json = serde_json::to_string_pretty(status).map_err(|e| e.to_string())?;
     std::fs::write(path, json).map_err(|e| format!("Lỗi lưu trạng thái: {}", e))
+}
+
+pub fn load_notifications() -> Vec<NotificationEntry> {
+    let path = default_notifications_path();
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<NotificationEntry>>(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_notifications(list: &[NotificationEntry]) -> Result<(), String> {
+    let path = default_notifications_path();
+    let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| format!("Lỗi lưu thông báo: {}", e))
 }
 
 pub fn default_data_dir() -> PathBuf {

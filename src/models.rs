@@ -167,3 +167,12 @@ pub fn format_duration(seconds: u64) -> String {
         format!("{}m", mins)
     }
 }
+
+/// One message that was shown to the user as a toast, kept so it can be
+/// reviewed later in the notifications panel.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotificationEntry {
+    /// Formatted local time, e.g. "2026-12-12 20:15:03".
+    pub timestamp: String,
+    pub message: String,
+}
