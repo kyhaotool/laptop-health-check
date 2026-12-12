@@ -15,6 +15,7 @@ use crate::remote::{self, RemoteEvent, RemoteSessionHandle, DEFAULT_REMOTE_PORT}
 use crate::report;
 use crate::scanner::{self, admin, files as file_scanner, ScanMessage, ScanRequest};
 use crate::storage::{self, AppSettings, RuntimeStatus};
+use crate::updater::{self, UpdateInfo};
 use chrono::{Duration as ChronoDuration, Local};
 use eframe::egui;
 use std::collections::{HashSet, VecDeque};
@@ -105,6 +106,13 @@ pub struct HealthCheckApp {
     pub last_auto_scan_at: Option<Instant>,
     pub next_auto_scan_at: Option<Instant>,
     pub show_window: bool,
+    pub start_minimized: bool,
+
+    // Update check
+    pub update_rx: Option<std::sync::mpsc::Receiver<Result<Option<UpdateInfo>, String>>>,
+    pub update_checking: bool,
+    pub update_available: Option<UpdateInfo>,
+    pub update_status: Option<String>,
 
     // Wi-Fi Remote Support (UltraViewer-style View Only)
     pub local_ip: String,
@@ -185,6 +193,12 @@ impl Default for HealthCheckApp {
             last_auto_scan_at: None,
             next_auto_scan_at: None,
             show_window: true,
+            start_minimized: settings.start_minimized,
+
+            update_rx: None,
+            update_checking: false,
+            update_available: None,
+            update_status: None,
 
             local_ip: remote::detect_local_ip(),
             remote_port: DEFAULT_REMOTE_PORT,
@@ -247,11 +261,58 @@ impl HealthCheckApp {
         self.size_input_val = (bytes as f64 / mult * 100.0).round() / 100.0;
     }
 
+    pub fn start_update_check(&mut self) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        self.update_status = Some("Đang kiểm tra cập nhật...".to_string());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.update_rx = Some(rx);
+        std::thread::spawn(move || {
+            let res = updater::check_update();
+            let _ = tx.send(res);
+        });
+    }
+
+    fn poll_update_check(&mut self) {
+        let mut done = None;
+        if let Some(rx) = &self.update_rx {
+            if let Ok(res) = rx.try_recv() {
+                done = Some(res);
+            }
+        }
+        if let Some(res) = done {
+            self.update_rx = None;
+            self.update_checking = false;
+            match res {
+                Ok(Some(info)) => {
+                    self.update_status = Some(format!(
+                        "Có bản mới {} (hiện tại {}).",
+                        info.latest, info.current
+                    ));
+                    self.update_available = Some(info);
+                }
+                Ok(None) => {
+                    self.update_status = Some(format!(
+                        "Bạn đang dùng bản mới nhất (v{}).",
+                        updater::CURRENT_VERSION
+                    ));
+                    self.update_available = None;
+                }
+                Err(e) => {
+                    self.update_status = Some(format!("Không kiểm tra được cập nhật: {}", e));
+                }
+            }
+        }
+    }
+
     pub fn save_settings(&mut self) {
         let s = AppSettings {
             background_mode_enabled: self.background_mode_enabled,
             auto_scan_enabled: self.auto_scan_enabled,
             auto_scan_interval_minutes: self.auto_scan_interval_minutes.clamp(1, 1440),
+            start_minimized: self.start_minimized,
         };
         match storage::save_settings(&s) {
             Ok(_) => {
@@ -600,6 +661,7 @@ impl eframe::App for HealthCheckApp {
         self.poll_remote_events(ctx);
         self.tick_telemetry();
         self.maybe_run_auto_scan();
+        self.poll_update_check();
         ctx.request_repaint_after(std::time::Duration::from_millis(
             if self.is_scanning || self.remote_handle.is_some() {
                 100

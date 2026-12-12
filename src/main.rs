@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod i18n;
 mod models;
 mod remote;
@@ -5,6 +7,7 @@ mod report;
 mod scanner;
 mod storage;
 mod ui;
+mod updater;
 
 use eframe::egui;
 use ui::HealthCheckApp;
@@ -54,19 +57,34 @@ fn configure_fonts(ctx: &egui::Context) {
 }
 
 fn main() -> eframe::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let arg_minimized = args.iter().any(|a| a == "--minimized" || a == "--hidden");
+    let settings = storage::load_settings();
+    let start_minimized = arg_minimized || settings.start_minimized;
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1120.0, 740.0])
+        .with_min_inner_size([860.0, 560.0]);
+    if start_minimized {
+        viewport = viewport.with_visible(false).with_taskbar(false);
+    }
+
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1120.0, 740.0])
-            .with_min_inner_size([860.0, 560.0]),
+        viewport,
         ..Default::default()
     };
 
     eframe::run_native(
         "Laptop Health Check Tool",
         native_options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             configure_fonts(&cc.egui_ctx);
-            Ok(Box::new(HealthCheckApp::default()))
+            let mut app = HealthCheckApp::default();
+            if start_minimized {
+                app.show_window = false;
+                app.status_toast = Some("Đang chạy ở chế độ ẩn (--minimized).".to_string());
+            }
+            Ok(Box::new(app))
         }),
     )
 }

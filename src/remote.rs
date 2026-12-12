@@ -63,21 +63,91 @@ fn write_packet(stream: &mut TcpStream, msg_type: u8, payload: &[u8]) -> std::io
     stream.flush()
 }
 
-fn read_packet(stream: &mut TcpStream) -> std::io::Result<(u8, Vec<u8>)> {
-    let mut len_buf = [0u8; 4];
-    stream.read_exact(&mut len_buf)?;
-    let total_len = u32::from_be_bytes(len_buf) as usize;
-    if total_len == 0 || total_len > 20 * 1024 * 1024 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "Invalid packet size",
-        ));
+#[derive(Default)]
+struct PacketReader {
+    buf: Vec<u8>,
+}
+
+impl PacketReader {
+    fn new() -> Self {
+        Self { buf: Vec::with_capacity(256 * 1024) }
     }
-    let mut buf = vec![0u8; total_len];
-    stream.read_exact(&mut buf)?;
-    let msg_type = buf[0];
-    let payload = buf[1..].to_vec();
-    Ok((msg_type, payload))
+
+    fn read_packet_blocking(
+        &mut self,
+        stream: &mut TcpStream,
+        timeout: Duration,
+    ) -> std::io::Result<(u8, Vec<u8>)> {
+        let start = std::time::Instant::now();
+        loop {
+            if let Some(pkt) = self.read_packet(stream)? {
+                return Ok(pkt);
+            }
+            if start.elapsed() > timeout {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "Timeout waiting packet",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Read as much as available into buffer; return one complete packet if present.
+    /// Never drops partial bytes on timeout/would-block.
+    fn read_packet(&mut self, stream: &mut TcpStream) -> std::io::Result<Option<(u8, Vec<u8>)>> {
+        // 1) Pull available bytes
+        let mut tmp = [0u8; 64 * 1024];
+        loop {
+            match stream.read(&mut tmp) {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "Peer disconnected",
+                    ));
+                }
+                Ok(n) => {
+                    self.buf.extend_from_slice(&tmp[..n]);
+                    if self.buf.len() > 24 * 1024 * 1024 {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "Packet buffer too large",
+                        ));
+                    }
+                    if n < tmp.len() {
+                        break;
+                    }
+                }
+                Err(ref e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+
+        // 2) Parse one complete packet if available
+        if self.buf.len() < 4 {
+            return Ok(None);
+        }
+        let total_len = u32::from_be_bytes([self.buf[0], self.buf[1], self.buf[2], self.buf[3]]) as usize;
+        if total_len == 0 || total_len > 20 * 1024 * 1024 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Invalid packet size",
+            ));
+        }
+        let frame_len = 4 + total_len;
+        if self.buf.len() < frame_len {
+            return Ok(None);
+        }
+        let msg_type = self.buf[4];
+        let payload = self.buf[5..frame_len].to_vec();
+        self.buf.drain(0..frame_len);
+        Ok(Some((msg_type, payload)))
+    }
 }
 
 fn capture_screen_jpeg() -> Result<Vec<u8>, String> {
@@ -157,10 +227,11 @@ pub fn start_host_session(
             match listener.accept() {
                 Ok((mut stream, addr)) => {
                     let _ = stream.set_nonblocking(false);
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                    let mut reader = PacketReader::new();
 
                     // Authenticate invite code
-                    match read_packet(&mut stream) {
+                    match reader.read_packet_blocking(&mut stream, Duration::from_secs(10)) {
                         Ok((MSG_AUTH, payload)) => {
                             let code = String::from_utf8_lossy(&payload).trim().to_string();
                             if code != invite_code {
@@ -190,30 +261,40 @@ pub fn start_host_session(
                         }
                     }
 
-                    let _ = stream.set_read_timeout(Some(Duration::from_millis(50)));
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+                    let mut last_frame = std::time::Instant::now() - Duration::from_secs(10);
                     while !stop_clone.load(Ordering::SeqCst) {
                         // Outgoing chat
+                        let mut write_failed = false;
                         while let Ok(msg) = chat_rx.try_recv() {
                             if write_packet(&mut stream, MSG_CHAT, msg.as_bytes()).is_err() {
+                                write_failed = true;
                                 break;
                             }
+                        }
+                        if write_failed {
+                            let _ = tx.send(RemoteEvent::PeerDisconnected);
+                            break;
                         }
 
-                        // Incoming chat/control
-                        match read_packet(&mut stream) {
-                            Ok((MSG_CHAT, payload)) => {
-                                let msg = String::from_utf8_lossy(&payload).to_string();
-                                let _ = tx.send(RemoteEvent::ChatReceived(msg));
-                            }
-                            Ok(_) => {}
-                            Err(ref e)
-                                if e.kind() == std::io::ErrorKind::WouldBlock
-                                    || e.kind() == std::io::ErrorKind::TimedOut => {}
-                            Err(_) => {
-                                let _ = tx.send(RemoteEvent::PeerDisconnected);
-                                break;
+                        // Incoming chat/control (drain all available packets)
+                        let mut disconnected = false;
+                        loop {
+                            match reader.read_packet(&mut stream) {
+                                Ok(Some((MSG_CHAT, payload))) => {
+                                    let msg = String::from_utf8_lossy(&payload).to_string();
+                                    let _ = tx.send(RemoteEvent::ChatReceived(msg));
+                                }
+                                Ok(Some(_)) => {}
+                                Ok(None) => break,
+                                Err(_) => {
+                                    let _ = tx.send(RemoteEvent::PeerDisconnected);
+                                    disconnected = true;
+                                    break;
+                                }
                             }
                         }
+                        if disconnected { break; }
 
                         // Outgoing screen frame (if enabled)
                         if share_screen.load(Ordering::SeqCst) {
@@ -278,13 +359,15 @@ pub fn start_viewer_session(
                 return;
             }
         };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
 
         if write_packet(&mut stream, MSG_AUTH, invite_code.trim().as_bytes()).is_err() {
             let _ = tx.send(RemoteEvent::Error("Lỗi gửi mã mời.".to_string()));
             return;
         }
 
-        match read_packet(&mut stream) {
+        let mut reader = PacketReader::new();
+        match reader.read_packet_blocking(&mut stream, Duration::from_secs(10)) {
             Ok((MSG_AUTH_OK, _)) => {
                 let _ = tx.send(RemoteEvent::PeerConnected(target.clone()));
             }
@@ -299,21 +382,22 @@ pub fn start_viewer_session(
             }
         }
 
-        let _ = stream.set_read_timeout(Some(Duration::from_millis(80)));
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
         while !stop_clone.load(Ordering::SeqCst) {
             while let Ok(msg) = chat_rx.try_recv() {
                 if write_packet(&mut stream, MSG_CHAT, msg.as_bytes()).is_err() {
-                    break;
+                    let _ = tx.send(RemoteEvent::PeerDisconnected);
+                    return;
                 }
             }
 
-            match read_packet(&mut stream) {
-                Ok((MSG_REPORT, payload)) => {
+            match reader.read_packet(&mut stream) {
+                Ok(Some((MSG_REPORT, payload))) => {
                     if let Ok(rep) = serde_json::from_slice::<ScanReport>(&payload) {
                         let _ = tx.send(RemoteEvent::ReportReceived(Box::new(rep)));
                     }
                 }
-                Ok((MSG_FRAME, payload)) => {
+                Ok(Some((MSG_FRAME, payload))) => {
                     if let Ok(img) = image::load_from_memory(&payload) {
                         let rgba = img.to_rgba8();
                         let (w, h) = rgba.dimensions();
@@ -324,14 +408,14 @@ pub fn start_viewer_session(
                         });
                     }
                 }
-                Ok((MSG_CHAT, payload)) => {
+                Ok(Some((MSG_CHAT, payload))) => {
                     let msg = String::from_utf8_lossy(&payload).to_string();
                     let _ = tx.send(RemoteEvent::ChatReceived(msg));
                 }
-                Ok(_) => {}
-                Err(ref e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut => {}
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
                 Err(_) => {
                     let _ = tx.send(RemoteEvent::PeerDisconnected);
                     break;

@@ -1,6 +1,7 @@
 use crate::models::Language;
 use crate::storage;
 use crate::ui::HealthCheckApp;
+use crate::updater;
 use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
@@ -29,6 +30,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         let interval_before = app.auto_scan_interval_minutes;
 
         ui.checkbox(&mut app.background_mode_enabled, "Bật chạy ngầm khi đóng cửa sổ (thu nhỏ xuống taskbar, app vẫn chạy)");
+        ui.checkbox(&mut app.start_minimized, "Khởi động ẩn/minimized (phù hợp chạy cùng Windows)");
         ui.checkbox(&mut app.auto_scan_enabled, "Bật tự quét định kỳ khi đang chạy ngầm");
         ui.horizontal(|ui| {
             ui.label("Chu kỳ tự quét (phút):");
@@ -68,6 +70,41 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             ui.colored_label(egui::Color32::from_rgb(34, 197, 94), "Bạn đang ở quyền Admin: có thể bật/tắt trực tiếp cho máy test.");
         } else {
             ui.colored_label(egui::Color32::from_rgb(234, 179, 8), "Bạn đang ở quyền thường: vẫn có thể bật/tắt, nhưng một số tác vụ quét sâu cần Admin.");
+        }
+    });
+
+    ui.add_space(10.0);
+
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("Cập nhật ứng dụng");
+        ui.separator();
+        ui.label(format!("Phiên bản hiện tại: v{}", updater::CURRENT_VERSION));
+        ui.horizontal(|ui| {
+            if ui.button("🔎 Kiểm tra cập nhật").clicked() {
+                app.start_update_check();
+            }
+            if app.update_checking {
+                ui.spinner();
+            }
+        });
+        if let Some(status) = &app.update_status {
+            ui.label(status);
+        }
+        if let Some(info) = &app.update_available {
+            ui.horizontal(|ui| {
+                if ui.button("⬇ Tải bản mới").clicked() {
+                    let url = info.download_url.clone().unwrap_or(info.url.clone());
+                    if let Err(e) = updater::open_url(&url) {
+                        app.status_toast = Some(e);
+                    }
+                }
+                if ui.button("Mở trang Release").clicked() {
+                    if let Err(e) = updater::open_url(&info.url) {
+                        app.status_toast = Some(e);
+                    }
+                }
+            });
+            ui.small("Windows: tải .exe/Setup mới rồi chạy cài đè. Linux: tải gói mới hoặc chạy lại lệnh cài.");
         }
     });
 

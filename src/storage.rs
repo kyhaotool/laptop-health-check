@@ -26,6 +26,8 @@ pub struct AppSettings {
     pub background_mode_enabled: bool,
     pub auto_scan_enabled: bool,
     pub auto_scan_interval_minutes: u64,
+    #[serde(default)]
+    pub start_minimized: bool,
 }
 
 impl Default for AppSettings {
@@ -34,6 +36,7 @@ impl Default for AppSettings {
             background_mode_enabled: false,
             auto_scan_enabled: false,
             auto_scan_interval_minutes: 30,
+            start_minimized: false,
         }
     }
 }
