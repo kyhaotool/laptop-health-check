@@ -97,6 +97,10 @@ pub struct FileScanResult {
     pub old_days_threshold: i64,
     pub total_files_scanned: usize,
     pub matching_files: Vec<ScannedFile>,
+    /// True number of files matching the threshold (matching_files is capped
+    /// for the UI table, so its len() can be smaller).
+    #[serde(default)]
+    pub matching_count: usize,
     pub old_files_count: usize,
     pub total_matching_bytes: u64,
 }

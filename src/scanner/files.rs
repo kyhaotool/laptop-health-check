@@ -86,6 +86,7 @@ pub fn scan_files(
     }
 
     matching_files.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    let matching_count = matching_files.len();
     // Cap UI table list at 5,000 largest items to keep UI responsive while preserving exact counts
     if matching_files.len() > 5000 {
         matching_files.truncate(5000);
@@ -105,6 +106,7 @@ pub fn scan_files(
         old_days_threshold,
         total_files_scanned,
         matching_files,
+        matching_count,
         old_files_count,
         total_matching_bytes,
     }

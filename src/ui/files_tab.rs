@@ -268,12 +268,19 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         });
     });
 
+    let shown = files_res.matching_files.len();
+    let matching = files_res.matching_count.max(shown);
     ui.label(format!(
-        "Đã duyệt {} tệp | Đạt ngưỡng >= {}: {} tệp (Tổng {})",
+        "Đã duyệt {} tệp | Đạt ngưỡng >= {}: {} tệp (Tổng {}){}",
         files_res.total_files_scanned,
         format_bytes(files_res.min_size_bytes),
-        files_res.matching_files.len(),
-        format_bytes(files_res.total_matching_bytes)
+        matching,
+        format_bytes(files_res.total_matching_bytes),
+        if matching > shown {
+            format!(" • bảng hiển thị {} tệp lớn nhất", shown)
+        } else {
+            String::new()
+        }
     ));
     ui.separator();
 
@@ -481,8 +488,9 @@ fn folder_usage(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
         ui.label(
             egui::RichText::new(format!(
-                "Tổng: {} • {} mục",
+                "Tổng: {} • {} tệp • {} mục (gồm thư mục)",
                 format_bytes(usage.total_size),
+                thousands(usage.total_files),
                 thousands(usage.total_items)
             ))
             .size(11.5)

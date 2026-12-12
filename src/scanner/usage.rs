@@ -20,6 +20,7 @@ pub struct DirUsage {
     pub path: PathBuf,
     pub total_size: u64,
     pub total_items: u64,
+    pub total_files: u64,
     pub entries: Vec<UsageEntry>,
 }
 
@@ -30,6 +31,7 @@ pub fn scan_dir(path: &Path, counter: &AtomicU64) -> DirUsage {
     let mut entries = Vec::new();
     let mut total_size = 0u64;
     let mut total_items = 0u64;
+    let mut total_files = 0u64;
 
     let read = match std::fs::read_dir(path) {
         Ok(r) => r,
@@ -38,6 +40,7 @@ pub fn scan_dir(path: &Path, counter: &AtomicU64) -> DirUsage {
                 path: path.to_path_buf(),
                 total_size: 0,
                 total_items: 0,
+                total_files: 0,
                 entries: Vec::new(),
             }
         }
@@ -67,6 +70,7 @@ pub fn scan_dir(path: &Path, counter: &AtomicU64) -> DirUsage {
                 }
                 items += 1;
                 if entry.file_type().is_file() {
+                    total_files += 1;
                     if let Ok(m) = entry.metadata() {
                         size = size.saturating_add(m.len());
                     }
@@ -87,6 +91,7 @@ pub fn scan_dir(path: &Path, counter: &AtomicU64) -> DirUsage {
             counter.fetch_add(1, Ordering::Relaxed);
             total_size = total_size.saturating_add(size);
             total_items += 1;
+            total_files += 1;
             entries.push(UsageEntry {
                 name,
                 path: child_path,
@@ -122,6 +127,7 @@ pub fn scan_dir(path: &Path, counter: &AtomicU64) -> DirUsage {
         path: path.to_path_buf(),
         total_size,
         total_items,
+        total_files,
         entries,
     }
 }
@@ -146,6 +152,7 @@ mod tests {
         assert_eq!(usage.total_size, 600);
         // a.bin + sub/b.bin + sub/deep + sub/deep/c.bin
         assert_eq!(usage.total_items, 4);
+        assert_eq!(usage.total_files, 3);
         assert_eq!(usage.entries.len(), 2);
         // Folders sorted first.
         assert!(usage.entries[0].is_dir);
