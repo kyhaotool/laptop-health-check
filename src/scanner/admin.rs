@@ -57,41 +57,58 @@ pub fn request_elevation_once() -> Result<(), String> {
         use std::process::Command;
         let exe = std::env::current_exe()
             .map_err(|e| format!("Không tìm thấy đường dẫn ứng dụng: {}", e))?;
+        let exe_str = exe.to_string_lossy().to_string();
 
-        let mut args: Vec<String> = vec!["env".to_string()];
+        // Build a small wrapper script so pkexec runs a single executable path and
+        // we can preserve display/session env vars (needed for GUI on Wayland/X11).
+        let mut script = String::from("#!/usr/bin/env bash\nset -e\n");
         for var in [
             "DISPLAY",
             "XAUTHORITY",
             "WAYLAND_DISPLAY",
             "XDG_RUNTIME_DIR",
             "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_SESSION_TYPE",
         ] {
             if let Ok(val) = std::env::var(var) {
                 if !val.is_empty() {
-                    args.push(format!("{}={}", var, val));
+                    let escaped = val.replace('\'', "'\"'\"'");
+                    script.push_str(&format!("export {}='{}'\n", var, escaped));
                 }
             }
         }
-        args.push(exe.to_string_lossy().to_string());
+        let escaped_exe = exe_str.replace('\'', "'\"'\"'");
+        script.push_str(&format!("exec '{}' \"$@\"\n", escaped_exe));
+
+        let script_path = std::env::temp_dir().join("laptop-health-check-elevate.sh");
+        std::fs::write(&script_path, script)
+            .map_err(|e| format!("Không thể tạo script nâng quyền: {}", e))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700));
+        }
 
         let mut child = Command::new("pkexec")
-            .args(&args)
+            .arg("bash")
+            .arg(&script_path)
             .spawn()
             .map_err(|e| format!("Không thể chạy pkexec (Polkit): {}", e))?;
 
-        // Wait briefly to see if pkexec immediately fails (e.g. cancelled)
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        // Give pkexec a moment to fail fast (missing policy/cancelled immediately).
+        std::thread::sleep(std::time::Duration::from_millis(700));
         match child.try_wait() {
-            Ok(Some(status)) if !status.success() => {
-                Err("Người dùng đã hủy hoặc xác thực Polkit (root) thất bại.".to_string())
-            }
-            Ok(Some(_)) => {
+            Ok(Some(status)) if status.success() => {
                 std::process::exit(0);
             }
-            Ok(None) => {
-                // Elevated process is running; exit unprivileged instance
-                std::process::exit(0);
-            }
+            Ok(Some(status)) => Err(format!(
+                "Không thể cấp quyền Admin (Polkit thoát: {}). Bạn có thể chạy thủ công: sudo -E '{}'",
+                status,
+                exe_str
+            )),
+            Ok(None) => Err(
+                "Đã mở hộp thoại nhập mật khẩu Admin (Polkit). Hãy nhập mật khẩu; app admin sẽ mở sau khi xác thực.".to_string(),
+            ),
             Err(e) => Err(format!("Lỗi kiểm tra tiến trình pkexec: {}", e)),
         }
     }
