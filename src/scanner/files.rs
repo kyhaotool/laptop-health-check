@@ -155,10 +155,10 @@ mod tests {
         assert_eq!(res.matching_files.len(), 1);
         assert_eq!(res.matching_files[0].name, "medium.bin");
 
-        // Clamping test: 0 B -> clamped to 1 KB; > 10 GB -> clamped to 10 GB
+        // Clamping test: 0 B -> clamped to 1 B; > 10 GB -> clamped to 10 GB
         let res_min = scan_files(tmp.to_str().unwrap(), 0, 180, &mut log_fn, &mut prog_fn);
         assert_eq!(res_min.min_size_bytes, MIN_FILE_THRESHOLD_BYTES);
-        assert_eq!(res_min.matching_files.len(), 1);
+        assert_eq!(res_min.matching_files.len(), 2);
 
         let res_max = scan_files(
             tmp.to_str().unwrap(),

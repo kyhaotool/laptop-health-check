@@ -1,8 +1,8 @@
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
-pub const MIN_FILE_THRESHOLD_BYTES: u64 = 1024; // 1 KB
-pub const SLIDER_MIN_FILE_THRESHOLD_BYTES: u64 = MIN_FILE_THRESHOLD_BYTES;
+pub const MIN_FILE_THRESHOLD_BYTES: u64 = 1; // 1 B (cho phép nhập tay nhỏ nhất)
+pub const SLIDER_MIN_FILE_THRESHOLD_BYTES: u64 = 1024; // 1 KB (điểm đầu slider)
 pub const MAX_FILE_THRESHOLD_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GB
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

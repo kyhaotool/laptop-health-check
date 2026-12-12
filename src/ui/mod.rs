@@ -301,14 +301,19 @@ impl HealthCheckApp {
                         }
                     }
                     ScanMessage::Finished(mut report) => {
+                        let mut saved_msg = " (chưa lưu lịch sử)".to_string();
                         if let Ok(id) = storage::save_scan(&report) {
                             report.id = Some(id);
                             self.history = storage::load_history().unwrap_or_default();
+                            saved_msg = format!(" (đã lưu lịch sử #{})", id);
                         }
+                        let ts = report.timestamp.format("%H:%M:%S").to_string();
                         self.current_report = Some(report);
                         self.is_scanning = false;
                         self.progress = 1.0;
                         self.progress_label = "Hoàn tất!".to_string();
+                        self.status_toast = Some(format!("Quét hoàn tất lúc {}{}", ts, saved_msg));
+                        self.live_logs.push(format!("[{}] Quét hoàn tất{}", ts, saved_msg));
                         finished = true;
                     }
                 }
