@@ -1,5 +1,5 @@
 use crate::models::format_bytes;
-use crate::remote::{self, DEFAULT_REMOTE_PORT};
+use crate::remote::{self, OutgoingMsg, DEFAULT_REMOTE_PORT};
 use crate::ui::HealthCheckApp;
 use eframe::egui;
 use std::sync::atomic::Ordering;
@@ -73,12 +73,22 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             if ui
                 .checkbox(
                     &mut app.share_screen_enabled,
-                    "Cho phép xem màn hình (Kiểu UltraViewer - View Only)",
+                    "Cho phép xem màn hình (streaming)",
                 )
                 .changed()
             {
                 app.share_screen_atomic
                     .store(app.share_screen_enabled, Ordering::SeqCst);
+            }
+            if ui
+                .checkbox(
+                    &mut app.allow_remote_control,
+                    "Cho phép kỹ thuật viên điều khiển chuột/phím (cần sự đồng ý)",
+                )
+                .changed()
+            {
+                app.allow_remote_control_atomic
+                    .store(app.allow_remote_control, Ordering::SeqCst);
             }
 
             ui.add_space(6.0);
@@ -91,6 +101,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                         app.remote_port,
                         app.host_invite_code.clone(),
                         app.share_screen_atomic.clone(),
+                        app.allow_remote_control_atomic.clone(),
                         shared_rep,
                     );
                     app.remote_handle = Some(handle);
@@ -145,15 +156,60 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     ui.add_space(10.0);
 
     egui::ScrollArea::vertical().show(ui, |ui| {
-        // Remote Screen Display (UltraViewer-style View Only)
+        // Remote Screen Display (streaming + optional control)
         if let Some(tex) = &app.remote_screen_tex {
+            let mut control_click: Option<(f32, f32, bool)> = None;
+            let mut control_move: Option<(f32, f32)> = None;
             egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.strong("📺 Màn hình từ xa (Chế độ chỉ xem)");
+                ui.horizontal(|ui| {
+                    ui.strong("📺 Màn hình từ xa (streaming)");
+                    if app.allow_remote_control {
+                        ui.colored_label(egui::Color32::from_rgb(234, 179, 8), "• Điều khiển đang bật (nếu máy kia cho phép)");
+                    } else {
+                        ui.label(egui::RichText::new("• Chế độ xem").weak());
+                    }
+                });
                 let avail_w = ui.available_width().max(320.0);
                 let size = tex.size_vec2();
                 let scale = (avail_w / size.x.max(1.0)).min(1.0);
-                ui.image((tex.id(), size * scale));
+                let draw_size = size * scale;
+                let resp = ui.add(egui::Image::new((tex.id(), draw_size)).sense(egui::Sense::click_and_drag()));
+                if !app.remote_is_host && app.remote_handle.is_some() {
+                    if resp.clicked() || resp.double_clicked() {
+                        if let Some(pos) = resp.interact_pointer_pos() {
+                            let local = pos - resp.rect.min;
+                            let rx = (local.x / scale).clamp(0.0, size.x);
+                            let ry = (local.y / scale).clamp(0.0, size.y);
+                            control_click = Some((rx, ry, resp.double_clicked()));
+                        }
+                    }
+                    if resp.dragged() {
+                        if let Some(pos) = resp.interact_pointer_pos() {
+                            let local = pos - resp.rect.min;
+                            let rx = (local.x / scale).clamp(0.0, size.x);
+                            let ry = (local.y / scale).clamp(0.0, size.y);
+                            control_move = Some((rx, ry));
+                        }
+                    }
+                }
+                ui.small("Kỹ thuật viên: click/đúp trên màn hình để điều khiển (máy bên kia phải bật cho phép).");
             });
+
+            if let Some((x, y, dbl)) = control_click {
+                if let Some(h) = &app.remote_handle {
+                    let ev = if dbl {
+                        remote::ControlEvent::MouseDoubleClick { x, y, button: "left".into() }
+                    } else {
+                        remote::ControlEvent::MouseClick { x, y, button: "left".into() }
+                    };
+                    let _ = h.tx.send(OutgoingMsg::Control(ev));
+                }
+            }
+            if let Some((x, y)) = control_move {
+                if let Some(h) = &app.remote_handle {
+                    let _ = h.tx.send(OutgoingMsg::Control(remote::ControlEvent::MouseMove { x, y }));
+                }
+            }
             ui.add_space(8.0);
         }
 
@@ -198,7 +254,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 {
                     let msg = app.remote_chat_input.trim().to_string();
                     if let Some(h) = &app.remote_handle {
-                        let _ = h.chat_tx.send(msg.clone());
+                        let _ = h.tx.send(OutgoingMsg::Chat(msg.clone()));
                         app.remote_chat_log.push(format!("Bạn: {}", msg));
                     }
                     app.remote_chat_input.clear();

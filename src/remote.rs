@@ -17,6 +17,7 @@ const MSG_AUTH_OK: u8 = 0x03;
 const MSG_REPORT: u8 = 0x04;
 const MSG_FRAME: u8 = 0x05;
 const MSG_CHAT: u8 = 0x06;
+const MSG_CONTROL: u8 = 0x07;
 
 #[derive(Debug, Clone)]
 pub enum RemoteEvent {
@@ -150,6 +151,107 @@ impl PacketReader {
     }
 }
 
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind")]
+pub enum ControlEvent {
+    MouseMove { x: f32, y: f32 },
+    MouseClick { x: f32, y: f32, button: String },
+    MouseDoubleClick { x: f32, y: f32, button: String },
+    KeyText { text: String },
+    KeyPress { key: String },
+}
+
+fn apply_control_event(ev: &ControlEvent) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        apply_control_event_windows(ev)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        apply_control_event_linux(ev)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_control_event_windows(ev: &ControlEvent) -> Result<(), String> {
+    // Best-effort via PowerShell/.NET. Keeps implementation dependency-free.
+    let ps = match ev {
+        ControlEvent::MouseMove { x, y } => format!(
+            "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({},{})",
+            *x as i32, *y as i32
+        ),
+        ControlEvent::MouseClick { x, y, button } => {
+            let b = if button == "right" { "Right" } else { "Left" };
+            format!(
+                "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({},{}); \
+                 $sig='[DllImport(\"user32.dll\")] public static extern void mouse_event(int f,int x,int y,int d,int e);'; \
+                 $t=Add-Type -MemberDefinition $sig -Name U -Namespace W -PassThru; \
+                 $down={}; $up={}; $t::mouse_event($down,0,0,0,0); $t::mouse_event($up,0,0,0,0)",
+                *x as i32, *y as i32,
+                if b=="Right" { 0x0008 } else { 0x0002 },
+                if b=="Right" { 0x0010 } else { 0x0004 }
+            )
+        }
+        ControlEvent::MouseDoubleClick { x, y, button } => {
+            let b = if button == "right" { "Right" } else { "Left" };
+            format!(
+                "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({},{}); \
+                 $sig='[DllImport(\"user32.dll\")] public static extern void mouse_event(int f,int x,int y,int d,int e);'; \
+                 $t=Add-Type -MemberDefinition $sig -Name U -Namespace W -PassThru; \
+                 $down={}; $up={}; $t::mouse_event($down,0,0,0,0); $t::mouse_event($up,0,0,0,0); $t::mouse_event($down,0,0,0,0); $t::mouse_event($up,0,0,0,0)",
+                *x as i32, *y as i32,
+                if b=="Right" { 0x0008 } else { 0x0002 },
+                if b=="Right" { 0x0010 } else { 0x0004 }
+            )
+        }
+        ControlEvent::KeyText { text } => {
+            let escaped = text.replace('\'', "''");
+            format!("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{}')", escaped)
+        }
+        ControlEvent::KeyPress { key } => {
+            let k = match key.as_str() {
+                "Enter" => "{ENTER}",
+                "Tab" => "{TAB}",
+                "Esc" => "{ESC}",
+                "Backspace" => "{BACKSPACE}",
+                _ => "",
+            };
+            if k.is_empty() { return Ok(()); }
+            format!("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{}')", k)
+        }
+    };
+    let status = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &ps])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err(format!("PowerShell control failed: {}", status)) }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_control_event_linux(ev: &ControlEvent) -> Result<(), String> {
+    // Best-effort: X11 via xdotool. Wayland sessions may not support this.
+    let (cmd, args): (&str, Vec<String>) = match ev {
+        ControlEvent::MouseMove { x, y } => ("xdotool", vec!["mousemove".into(), format!("{}", *x as i32), format!("{}", *y as i32)]),
+        ControlEvent::MouseClick { x, y, button } => {
+            let b = if button == "right" { "3" } else { "1" };
+            ("xdotool", vec!["mousemove".into(), format!("{}", *x as i32), format!("{}", *y as i32), "click".into(), b.into()])
+        }
+        ControlEvent::MouseDoubleClick { x, y, button } => {
+            let b = if button == "right" { "3" } else { "1" };
+            ("xdotool", vec!["mousemove".into(), format!("{}", *x as i32), format!("{}", *y as i32), "click".into(), "--repeat".into(), "2".into(), b.into()])
+        }
+        ControlEvent::KeyText { text } => ("xdotool", vec!["type".into(), "--clearmodifiers".into(), "--".into(), text.clone()]),
+        ControlEvent::KeyPress { key } => {
+            let k = match key.as_str() { "Enter"=>"Return", "Tab"=>"Tab", "Esc"=>"Escape", "Backspace"=>"BackSpace", _=>"" };
+            if k.is_empty() { return Ok(()); }
+            ("xdotool", vec!["key".into(), k.into()])
+        }
+    };
+    let status = std::process::Command::new(cmd).args(&args).status()
+        .map_err(|e| format!("Không chạy được xdotool: {}. Cần xdotool (X11).", e))?;
+    if status.success() { Ok(()) } else { Err(format!("xdotool failed: {}", status)) }
+}
+
 fn capture_screen_jpeg() -> Result<Vec<u8>, String> {
     let monitors = xcap::Monitor::all().map_err(|e| format!("Lỗi đọc màn hình: {}", e))?;
     let monitor = monitors
@@ -182,9 +284,15 @@ fn capture_screen_jpeg() -> Result<Vec<u8>, String> {
     Ok(jpeg_buf)
 }
 
+#[derive(Debug, Clone)]
+pub enum OutgoingMsg {
+    Chat(String),
+    Control(ControlEvent),
+}
+
 pub struct RemoteSessionHandle {
     pub stop_flag: Arc<AtomicBool>,
-    pub chat_tx: mpsc::Sender<String>,
+    pub tx: mpsc::Sender<OutgoingMsg>,
     pub rx: mpsc::Receiver<RemoteEvent>,
 }
 
@@ -198,12 +306,13 @@ pub fn start_host_session(
     port: u16,
     invite_code: String,
     share_screen: Arc<AtomicBool>,
+    allow_control: Arc<AtomicBool>,
     shared_report: Arc<Mutex<Option<ScanReport>>>,
 ) -> RemoteSessionHandle {
     let stop_flag = Arc::new(AtomicBool::new(false));
     let stop_clone = stop_flag.clone();
     let (tx, rx) = mpsc::channel();
-    let (chat_tx, chat_rx) = mpsc::channel::<String>();
+    let (out_tx, out_rx) = mpsc::channel::<OutgoingMsg>();
 
     std::thread::spawn(move || {
         let bind_addr = format!("0.0.0.0:{}", port);
@@ -264,10 +373,16 @@ pub fn start_host_session(
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                     let mut last_frame = std::time::Instant::now() - Duration::from_secs(10);
                     while !stop_clone.load(Ordering::SeqCst) {
-                        // Outgoing chat
+                        // Outgoing chat/control
                         let mut write_failed = false;
-                        while let Ok(msg) = chat_rx.try_recv() {
-                            if write_packet(&mut stream, MSG_CHAT, msg.as_bytes()).is_err() {
+                        while let Ok(msg) = out_rx.try_recv() {
+                            let res = match msg {
+                                OutgoingMsg::Chat(s) => write_packet(&mut stream, MSG_CHAT, s.as_bytes()),
+                                OutgoingMsg::Control(ev) => serde_json::to_vec(&ev)
+                                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+                                    .and_then(|b| write_packet(&mut stream, MSG_CONTROL, &b)),
+                            };
+                            if res.is_err() {
                                 write_failed = true;
                                 break;
                             }
@@ -284,6 +399,17 @@ pub fn start_host_session(
                                 Ok(Some((MSG_CHAT, payload))) => {
                                     let msg = String::from_utf8_lossy(&payload).to_string();
                                     let _ = tx.send(RemoteEvent::ChatReceived(msg));
+                                }
+                                Ok(Some((MSG_CONTROL, payload))) => {
+                                    if allow_control.load(Ordering::SeqCst) {
+                                        if let Ok(ev) = serde_json::from_slice::<ControlEvent>(&payload) {
+                                            if let Err(e) = apply_control_event(&ev) {
+                                                let _ = tx.send(RemoteEvent::Status(format!("Lỗi điều khiển: {}", e)));
+                                            }
+                                        }
+                                    } else {
+                                        let _ = tx.send(RemoteEvent::Status("Bị từ chối điều khiển (chưa bật cho phép).".to_string()));
+                                    }
                                 }
                                 Ok(Some(_)) => {}
                                 Ok(None) => break,
@@ -322,7 +448,7 @@ pub fn start_host_session(
 
     RemoteSessionHandle {
         stop_flag,
-        chat_tx,
+        tx: out_tx,
         rx,
     }
 }
@@ -335,7 +461,7 @@ pub fn start_viewer_session(
     let stop_flag = Arc::new(AtomicBool::new(false));
     let stop_clone = stop_flag.clone();
     let (tx, rx) = mpsc::channel();
-    let (chat_tx, chat_rx) = mpsc::channel::<String>();
+    let (out_tx, out_rx) = mpsc::channel::<OutgoingMsg>();
 
     std::thread::spawn(move || {
         let target = format!("{}:{}", host_ip.trim(), port);
@@ -384,8 +510,14 @@ pub fn start_viewer_session(
 
         let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
         while !stop_clone.load(Ordering::SeqCst) {
-            while let Ok(msg) = chat_rx.try_recv() {
-                if write_packet(&mut stream, MSG_CHAT, msg.as_bytes()).is_err() {
+            while let Ok(msg) = out_rx.try_recv() {
+                let res = match msg {
+                    OutgoingMsg::Chat(s) => write_packet(&mut stream, MSG_CHAT, s.as_bytes()),
+                    OutgoingMsg::Control(ev) => serde_json::to_vec(&ev)
+                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+                        .and_then(|b| write_packet(&mut stream, MSG_CONTROL, &b)),
+                };
+                if res.is_err() {
                     let _ = tx.send(RemoteEvent::PeerDisconnected);
                     return;
                 }
@@ -427,7 +559,7 @@ pub fn start_viewer_session(
 
     RemoteSessionHandle {
         stop_flag,
-        chat_tx,
+        tx: out_tx,
         rx,
     }
 }
