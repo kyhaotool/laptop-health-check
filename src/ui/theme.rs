@@ -438,62 +438,6 @@ pub fn gauge(
     );
 }
 
-/// Animated ECG line inside a subtle grid.
-pub fn ecg(ui: &mut egui::Ui, height: f32, color: Color32) {
-    let width = ui.available_width().max(120.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let painter = ui.painter_at(rect);
-
-    painter.rect_filled(rect, Rounding::same(10.0), a(BG_DEEP, 120));
-    let grid = a(CYAN, 15);
-    let gx = 26.0;
-    let mut x = rect.left() + gx;
-    while x < rect.right() {
-        painter.line_segment(
-            [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-            Stroke::new(0.5_f32, grid),
-        );
-        x += gx;
-    }
-    let mut y = rect.top() + 20.0;
-    while y < rect.bottom() {
-        painter.line_segment(
-            [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-            Stroke::new(0.5_f32, grid),
-        );
-        y += 20.0;
-    }
-
-    let time = ui.input(|i| i.time) as f32;
-    let phase = (time * 46.0) % 150.0;
-    let baseline = rect.center().y + 4.0;
-    let mut pts = Vec::new();
-    let mut x = rect.left() + 4.0;
-    while x < rect.right() - 4.0 {
-        let local = (x - rect.left() + phase) % 150.0;
-        let pulse = |c: f32, w: f32, amp: f32| amp * (-((local - c) / w).powi(2)).exp();
-        let dy = pulse(34.0, 3.4, -10.0)
-            + pulse(41.0, 2.0, 26.0)
-            + pulse(45.0, 2.8, -9.0)
-            + pulse(78.0, 5.5, 3.2)
-            + (local * 0.21).sin() * 1.1;
-        pts.push(Pos2::new(x, baseline - dy));
-        x += 3.0;
-    }
-    painter.add(egui::Shape::line(
-        pts.clone(),
-        Stroke::new(7.0_f32, a(color, 22)),
-    ));
-    painter.add(egui::Shape::line(
-        pts.clone(),
-        Stroke::new(2.0_f32, a(color, 235)),
-    ));
-    if let Some(last) = pts.last() {
-        painter.circle_filled(*last, 3.0, Color32::WHITE);
-        painter.circle_filled(*last, 6.0, a(color, 45));
-    }
-}
-
 /// A large battery shape used by the Battery Health page.
 pub fn battery_art(ui: &mut egui::Ui, charge: f32, color: Color32, size: Vec2) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
