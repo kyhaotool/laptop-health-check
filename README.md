@@ -1,21 +1,19 @@
-# Laptop Health Check (Binaries)
+# Laptop Health Check (Tải & Cài đặt)
 
-Repo này chỉ dùng để phát hành file cài/tải về cho **Laptop Health Check** (không public mã nguồn).
+Repo này chỉ phát hành **file cài/tải về**. Mã nguồn không công khai.
 
-## Tải nhanh
-- Windows (.exe): https://github.com/kyhaotool/laptop-health-check/releases/latest
-- Windows Setup: https://github.com/kyhaotool/laptop-health-check/releases/latest
-- Kiểm tra hash: `SHA256SUMS-windows.txt` trong Release
+## Windows (EXE / Setup)
+- Tải trực tiếp: https://github.com/kyhaotool/laptop-health-check/releases/latest/download/laptop-health-check-1.0.1-windows-x64.exe
+- Setup installer: https://github.com/kyhaotool/laptop-health-check/releases/latest/download/LaptopHealthCheck-Setup-1.0.1-x64.exe
+- Tất cả file + SHA256: https://github.com/kyhaotool/laptop-health-check/releases/latest
 
-## Cài qua npm (Windows/Linux)
+## Cài qua npm (Windows/Linux, cần Node.js 18+)
 ```bash
 npm i -g github:kyhaotool/laptop-health-check
 laptop-health-check
 ```
 
-## Linux (sudo)
+## Linux (sudo, 1 lệnh)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kyhaotool/laptop-health-check-source/main/scripts/install-linux.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/kyhaotool/laptop-health-check/main/scripts/install-linux.sh | sudo bash
 ```
-
-> Mã nguồn không được công khai trong repo này.

@@ -1,0 +1,18 @@
+{
+  "name": "laptop-health-check",
+  "version": "1.0.1",
+  "description": "Laptop Health Check binary installer (no source)",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kyhaotool/laptop-health-check.git"
+  },
+  "bin": {
+    "laptop-health-check": "npm/bin/laptop-health-check.js"
+  },
+  "scripts": {
+    "postinstall": "node npm/install.js"
+  },
+  "files": ["npm/", "README.md"],
+  "engines": { "node": ">=18" }
+}
