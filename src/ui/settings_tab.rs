@@ -21,9 +21,62 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     ui.add_space(10.0);
 
     egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("Chế độ chạy ngầm (tùy chọn, minh bạch)");
+        ui.separator();
+        ui.label("Mặc định TẮT. Chỉ bật khi bạn cần giám sát máy test.");
+        let bg_before = app.background_mode_enabled;
+        let auto_before = app.auto_scan_enabled;
+        let interval_before = app.auto_scan_interval_minutes;
+
+        ui.checkbox(&mut app.background_mode_enabled, "Bật chạy ngầm khi đóng cửa sổ (thu nhỏ xuống taskbar, app vẫn chạy)");
+        ui.checkbox(&mut app.auto_scan_enabled, "Bật tự quét định kỳ khi đang chạy ngầm");
+        ui.horizontal(|ui| {
+            ui.label("Chu kỳ tự quét (phút):");
+            ui.add(egui::DragValue::new(&mut app.auto_scan_interval_minutes).range(1..=1440));
+        });
+
+        if !app.background_mode_enabled {
+            app.auto_scan_enabled = false;
+        }
+
+        let changed = bg_before != app.background_mode_enabled
+            || auto_before != app.auto_scan_enabled
+            || interval_before != app.auto_scan_interval_minutes;
+        if changed {
+            app.sync_auto_scan_schedule();
+            app.persist_runtime_status();
+        }
+
+        ui.horizontal(|ui| {
+            if ui.button("💾 Lưu cài đặt").clicked() {
+                app.save_settings();
+            }
+            let status = if app.background_mode_enabled { "ĐANG BẬT" } else { "ĐANG TẮT" };
+            let color = if app.background_mode_enabled {
+                egui::Color32::from_rgb(34, 197, 94)
+            } else {
+                egui::Color32::from_rgb(148, 163, 184)
+            };
+            ui.colored_label(color, format!("Trạng thái: {}", status));
+        });
+
+        ui.add_space(4.0);
+        ui.label("Admin/máy test có thể kiểm tra trạng thái tại:");
+        ui.monospace(storage::default_status_path().to_string_lossy().to_string());
+        ui.monospace(storage::default_settings_path().to_string_lossy().to_string());
+        if app.is_admin {
+            ui.colored_label(egui::Color32::from_rgb(34, 197, 94), "Bạn đang ở quyền Admin: có thể bật/tắt trực tiếp cho máy test.");
+        } else {
+            ui.colored_label(egui::Color32::from_rgb(234, 179, 8), "Bạn đang ở quyền thường: vẫn có thể bật/tắt, nhưng một số tác vụ quét sâu cần Admin.");
+        }
+    });
+
+    ui.add_space(10.0);
+
+    egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.strong("Nguyên tắc Bảo mật & Minh bạch");
         ui.separator();
-        ui.label("1. Không chạy ngầm: Mọi tác vụ chỉ chạy khi bạn bấm nút và dừng hoàn toàn khi đóng cửa sổ.");
+        ui.label("1. Mặc định KHÔNG chạy ngầm. Chỉ chạy ngầm khi bạn tự bật công tắc ở trên.");
         ui.label("2. Không thu thập dữ liệu: Không có kết nối mạng ra ngoài, không telemetry, không gửi báo cáo tự động.");
         ui.label("3. Dữ liệu lưu hoàn toàn cục bộ tại:");
         ui.monospace(storage::default_db_path().to_string_lossy().to_string());

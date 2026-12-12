@@ -1,11 +1,72 @@
 use crate::models::{HistoryRecord, ScanReport};
 use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub fn default_db_path() -> PathBuf {
     let base = default_data_dir();
     let _ = std::fs::create_dir_all(&base);
     base.join("health_history.db")
+}
+
+pub fn default_settings_path() -> PathBuf {
+    let base = default_data_dir();
+    let _ = std::fs::create_dir_all(&base);
+    base.join("settings.json")
+}
+
+pub fn default_status_path() -> PathBuf {
+    let base = default_data_dir();
+    let _ = std::fs::create_dir_all(&base);
+    base.join("runtime_status.json")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSettings {
+    pub background_mode_enabled: bool,
+    pub auto_scan_enabled: bool,
+    pub auto_scan_interval_minutes: u64,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            background_mode_enabled: false,
+            auto_scan_enabled: false,
+            auto_scan_interval_minutes: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeStatus {
+    pub background_mode_enabled: bool,
+    pub auto_scan_enabled: bool,
+    pub auto_scan_interval_minutes: u64,
+    pub last_scan_time: Option<String>,
+    pub next_auto_scan_time: Option<String>,
+    pub is_admin: bool,
+    pub updated_at: String,
+}
+
+pub fn load_settings() -> AppSettings {
+    let path = default_settings_path();
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<AppSettings>(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
+    let path = default_settings_path();
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| format!("Lỗi lưu cài đặt: {}", e))
+}
+
+pub fn save_runtime_status(status: &RuntimeStatus) -> Result<(), String> {
+    let path = default_status_path();
+    let json = serde_json::to_string_pretty(status).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| format!("Lỗi lưu trạng thái: {}", e))
 }
 
 pub fn default_data_dir() -> PathBuf {

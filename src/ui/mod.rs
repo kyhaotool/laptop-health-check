@@ -14,8 +14,8 @@ use crate::models::{
 use crate::remote::{self, RemoteEvent, RemoteSessionHandle, DEFAULT_REMOTE_PORT};
 use crate::report;
 use crate::scanner::{self, admin, files as file_scanner, ScanMessage, ScanRequest};
-use crate::storage;
-use chrono::Local;
+use crate::storage::{self, AppSettings, RuntimeStatus};
+use chrono::{Duration as ChronoDuration, Local};
 use eframe::egui;
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::AtomicBool;
@@ -98,6 +98,14 @@ pub struct HealthCheckApp {
     // General toast
     pub status_toast: Option<String>,
 
+    // Background mode (explicit user toggle; no hidden background service)
+    pub background_mode_enabled: bool,
+    pub auto_scan_enabled: bool,
+    pub auto_scan_interval_minutes: u64,
+    pub last_auto_scan_at: Option<Instant>,
+    pub next_auto_scan_at: Option<Instant>,
+    pub show_window: bool,
+
     // Wi-Fi Remote Support (UltraViewer-style View Only)
     pub local_ip: String,
     pub remote_port: u16,
@@ -121,10 +129,11 @@ impl Default for HealthCheckApp {
     fn default() -> Self {
         let is_admin = admin::is_elevated();
         let history = storage::load_history().unwrap_or_default();
+        let settings = storage::load_settings();
         let mut tel_sys = System::new_all();
         tel_sys.refresh_all();
 
-        Self {
+        let mut app = Self {
             lang: Language::Vi,
             dark_mode: false,
             active_tab: Tab::Dashboard,
@@ -138,8 +147,9 @@ impl Default for HealthCheckApp {
             progress_label: String::new(),
             current_report: None,
             live_logs: vec![format!(
-                "[{}] Ứng dụng sẵn sàng. Không có tiến trình chạy ngầm.",
-                Local::now().format("%H:%M:%S")
+                "[{}] Ứng dụng sẵn sàng. Chế độ chạy ngầm: {}.",
+                Local::now().format("%H:%M:%S"),
+                if settings.background_mode_enabled { "BẬT" } else { "TẮT" }
             )],
             show_live_log_panel: true,
 
@@ -169,6 +179,13 @@ impl Default for HealthCheckApp {
 
             status_toast: None,
 
+            background_mode_enabled: settings.background_mode_enabled,
+            auto_scan_enabled: settings.auto_scan_enabled,
+            auto_scan_interval_minutes: settings.auto_scan_interval_minutes.clamp(1, 1440),
+            last_auto_scan_at: None,
+            next_auto_scan_at: None,
+            show_window: true,
+
             local_ip: remote::detect_local_ip(),
             remote_port: DEFAULT_REMOTE_PORT,
             host_invite_code: remote::generate_invite_code(),
@@ -185,7 +202,10 @@ impl Default for HealthCheckApp {
             remote_received_report: None,
             remote_chat_log: Vec::new(),
             remote_chat_input: String::new(),
-        }
+        };
+        app.sync_auto_scan_schedule();
+        app.persist_runtime_status();
+        app
     }
 }
 
@@ -225,6 +245,79 @@ impl HealthCheckApp {
         };
         self.size_unit = unit;
         self.size_input_val = (bytes as f64 / mult * 100.0).round() / 100.0;
+    }
+
+    pub fn save_settings(&mut self) {
+        let s = AppSettings {
+            background_mode_enabled: self.background_mode_enabled,
+            auto_scan_enabled: self.auto_scan_enabled,
+            auto_scan_interval_minutes: self.auto_scan_interval_minutes.clamp(1, 1440),
+        };
+        match storage::save_settings(&s) {
+            Ok(_) => {
+                self.status_toast = Some("Đã lưu cài đặt.".to_string());
+            }
+            Err(e) => {
+                self.status_toast = Some(e);
+            }
+        }
+        self.persist_runtime_status();
+    }
+
+    pub fn sync_auto_scan_schedule(&mut self) {
+        if self.background_mode_enabled && self.auto_scan_enabled {
+            let mins = self.auto_scan_interval_minutes.clamp(1, 1440);
+            self.auto_scan_interval_minutes = mins;
+            if self.next_auto_scan_at.is_none() {
+                self.next_auto_scan_at = Some(Instant::now() + std::time::Duration::from_secs(mins * 60));
+            }
+        } else {
+            self.next_auto_scan_at = None;
+        }
+    }
+
+    pub fn persist_runtime_status(&self) {
+        let next = self.next_auto_scan_at.map(|t| {
+            let now = Instant::now();
+            let secs = if t > now { (t - now).as_secs() as i64 } else { 0 };
+            (Local::now() + ChronoDuration::seconds(secs))
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        });
+        let status = RuntimeStatus {
+            background_mode_enabled: self.background_mode_enabled,
+            auto_scan_enabled: self.auto_scan_enabled,
+            auto_scan_interval_minutes: self.auto_scan_interval_minutes,
+            last_scan_time: self
+                .current_report
+                .as_ref()
+                .map(|r| r.timestamp.format("%Y-%m-%d %H:%M:%S").to_string()),
+            next_auto_scan_time: next,
+            is_admin: self.is_admin,
+            updated_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        };
+        let _ = storage::save_runtime_status(&status);
+    }
+
+    fn maybe_run_auto_scan(&mut self) {
+        if !(self.background_mode_enabled && self.auto_scan_enabled) || self.is_scanning {
+            return;
+        }
+        let Some(next) = self.next_auto_scan_at else {
+            self.sync_auto_scan_schedule();
+            return;
+        };
+        if Instant::now() >= next {
+            self.live_logs.push(format!(
+                "[{}] Tự động quét nền (theo lịch).",
+                Local::now().format("%H:%M:%S")
+            ));
+            self.trigger_full_scan();
+            self.last_auto_scan_at = Some(Instant::now());
+            let mins = self.auto_scan_interval_minutes.clamp(1, 1440);
+            self.next_auto_scan_at = Some(Instant::now() + std::time::Duration::from_secs(mins * 60));
+            self.persist_runtime_status();
+        }
     }
 
     pub fn sync_threshold_from_input(&mut self) {
@@ -314,6 +407,7 @@ impl HealthCheckApp {
                         self.progress_label = "Hoàn tất!".to_string();
                         self.status_toast = Some(format!("Quét hoàn tất lúc {}{}", ts, saved_msg));
                         self.live_logs.push(format!("[{}] Quét hoàn tất{}", ts, saved_msg));
+                        self.persist_runtime_status();
                         finished = true;
                     }
                 }
@@ -493,12 +587,24 @@ impl eframe::App for HealthCheckApp {
             egui::Visuals::light()
         });
 
+        // Close-to-background behavior (explicit user opt-in)
+        if ctx.input(|i| i.viewport().close_requested()) && self.background_mode_enabled {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            self.show_window = false;
+            self.status_toast = Some("Đang chạy ngầm (đã thu nhỏ cửa sổ).".to_string());
+            self.persist_runtime_status();
+        }
+
         self.poll_scan_messages();
         self.poll_remote_events(ctx);
         self.tick_telemetry();
+        self.maybe_run_auto_scan();
         ctx.request_repaint_after(std::time::Duration::from_millis(
             if self.is_scanning || self.remote_handle.is_some() {
                 100
+            } else if self.background_mode_enabled && self.auto_scan_enabled {
+                1000
             } else {
                 1000
             },
@@ -522,6 +628,17 @@ impl eframe::App for HealthCheckApp {
                         self.show_admin_explain_modal = true;
                         self.admin_error = None;
                     }
+                }
+
+                ui.separator();
+                let (bg_text, bg_color) = if self.background_mode_enabled {
+                    ("Chạy ngầm: BẬT", egui::Color32::from_rgb(34, 197, 94))
+                } else {
+                    ("Chạy ngầm: TẮT", egui::Color32::from_rgb(148, 163, 184))
+                };
+                ui.colored_label(bg_color, bg_text);
+                if self.background_mode_enabled && self.auto_scan_enabled {
+                    ui.label(format!("(tự quét mỗi {} phút)", self.auto_scan_interval_minutes));
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
