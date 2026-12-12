@@ -17,3 +17,27 @@ laptop-health-check
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kyhaotool/laptop-health-check/main/scripts/install-linux.sh | sudo bash
 ```
+
+## Gỡ cài đặt (Uninstall)
+
+### Windows
+- Nếu cài bằng **Setup**: mở *Settings > Apps* (hoặc Control Panel) và gỡ **Laptop Health Check**.
+- Nếu cài bằng **npm**:
+```powershell
+npm uninstall -g laptop-health-check
+```
+- Nếu dùng file **.exe portable**: xóa file `.exe` là xong.
+
+### Linux
+```bash
+sudo rm -f /usr/local/bin/laptop-health-check
+sudo rm -f /usr/share/applications/laptop-health-check.desktop
+sudo rm -f /usr/share/icons/hicolor/scalable/apps/laptop-health-check.svg
+sudo rm -f /usr/share/icons/hicolor/256x256/apps/laptop-health-check.png
+rm -rf ~/.local/share/laptop-health-check
+```
+
+### npm (mọi nền tảng)
+```bash
+npm uninstall -g laptop-health-check
+```
