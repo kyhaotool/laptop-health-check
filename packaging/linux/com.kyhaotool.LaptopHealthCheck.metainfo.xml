@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.kyhaotool.LaptopHealthCheck</id>
+  <name>Laptop Health Check</name>
+  <name xml:lang="vi">Kiểm tra Sức khỏe Laptop</name>
+  <summary>Transparent local hardware, system and disk diagnostics</summary>
+  <summary xml:lang="vi">Chẩn đoán phần cứng, hệ thống và ổ cứng cục bộ, minh bạch</summary>
+  <description>
+    <p>
+      Laptop Health Check is a local-only desktop tool for inspecting CPU, RAM,
+      disks, system logs and large or unused files. It never runs in the
+      background and never uploads data.
+    </p>
+    <p xml:lang="vi">
+      Laptop Health Check là công cụ desktop chạy hoàn toàn cục bộ để kiểm tra CPU,
+      RAM, ổ cứng, log hệ thống và các tệp lớn hoặc lâu không dùng. Ứng dụng không
+      chạy ngầm và không gửi dữ liệu ra ngoài.
+    </p>
+    <ul>
+      <li>File scan threshold slider from 1 KB to 10 GB</li>
+      <li>HTML / CSV / JSON report export</li>
+      <li>Local SQLite scan history</li>
+      <li>Optional one-time Administrator / root elevation</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">laptop-health-check.desktop</launchable>
+  <url type="homepage">https://github.com/kyhaotool/laptop-health-check</url>
+  <url type="bugtracker">https://github.com/kyhaotool/laptop-health-check/issues</url>
+  <developer id="com.kyhaotool">
+    <name>kyhaotool</name>
+  </developer>
+  <project_license>MIT</project_license>
+  <metadata_license>CC0-1.0</metadata_license>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-12">
+      <description>
+        <p>First public release with Windows, Linux and Arch packages.</p>
+      </description>
+    </release>
+  </releases>
+</component>

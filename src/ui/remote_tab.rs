@@ -1,0 +1,209 @@
+use crate::models::format_bytes;
+use crate::remote::{self, DEFAULT_REMOTE_PORT};
+use crate::ui::HealthCheckApp;
+use eframe::egui;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+
+pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
+    ui.heading("Hỗ trợ từ xa qua Wi-Fi (Mã mời & Xem màn hình)");
+    ui.label(
+        egui::RichText::new(
+            "Minh bạch: Chỉ hoạt động khi bạn bấm mở phiên. Tự động ngắt khi đóng ứng dụng. Mặc định chế độ Chỉ xem (View-Only).",
+        )
+        .small()
+        .weak(),
+    );
+    ui.add_space(8.0);
+
+    // Active connection banner
+    if let Some(peer) = app.remote_peer.clone() {
+        egui::Frame::group(ui.style())
+            .fill(egui::Color32::from_rgba_unmultiplied(34, 197, 94, 30))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(34, 197, 94),
+                        format!("● Đang kết nối với: {}", peer),
+                    );
+                    if ui
+                        .button(
+                            egui::RichText::new("⛔ Ngắt kết nối ngay")
+                                .color(egui::Color32::WHITE),
+                        )
+                        .clicked()
+                    {
+                        app.stop_remote_session();
+                    }
+                });
+            });
+        ui.add_space(6.0);
+    }
+
+    if !app.remote_status.is_empty() {
+        ui.colored_label(egui::Color32::from_rgb(59, 130, 246), &app.remote_status);
+        ui.add_space(4.0);
+    }
+
+    ui.columns(2, |cols| {
+        // Left: Host (Share via Wi-Fi)
+        egui::Frame::group(cols[0].style()).show(&mut cols[0], |ui| {
+            ui.strong("📡 Máy cần hỗ trợ (Tạo mã mời Wi-Fi)");
+            ui.separator();
+            ui.label(format!("IP Wi-Fi của máy này: {}", app.local_ip));
+            ui.horizontal(|ui| {
+                ui.label("Cổng (Port):");
+                ui.add(egui::DragValue::new(&mut app.remote_port).range(1024..=65535));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Mã mời (1 lần):");
+                ui.strong(
+                    egui::RichText::new(&app.host_invite_code)
+                        .size(18.0)
+                        .monospace(),
+                );
+                if ui
+                    .add_enabled(app.remote_handle.is_none(), egui::Button::new("🔄 Đổi mã"))
+                    .clicked()
+                {
+                    app.host_invite_code = remote::generate_invite_code();
+                }
+            });
+
+            if ui
+                .checkbox(
+                    &mut app.share_screen_enabled,
+                    "Cho phép xem màn hình (Kiểu UltraViewer - View Only)",
+                )
+                .changed()
+            {
+                app.share_screen_atomic
+                    .store(app.share_screen_enabled, Ordering::SeqCst);
+            }
+
+            ui.add_space(6.0);
+            if app.remote_handle.is_none() {
+                if ui.button("▶ Mở phiên hỗ trợ Wi-Fi").clicked() {
+                    app.share_screen_atomic
+                        .store(app.share_screen_enabled, Ordering::SeqCst);
+                    let shared_rep = Arc::new(Mutex::new(app.current_report.clone()));
+                    let handle = remote::start_host_session(
+                        app.remote_port,
+                        app.host_invite_code.clone(),
+                        app.share_screen_atomic.clone(),
+                        shared_rep,
+                    );
+                    app.remote_handle = Some(handle);
+                    app.remote_is_host = true;
+                }
+            } else if app.remote_is_host {
+                if ui.button("⏹ Đóng phiên hỗ trợ").clicked() {
+                    app.stop_remote_session();
+                }
+            }
+        });
+
+        // Right: Viewer (Connect via Invite Code)
+        egui::Frame::group(cols[1].style()).show(&mut cols[1], |ui| {
+            ui.strong("🖥 Máy kỹ thuật viên (Nhập mã mời)");
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("IP máy cần hỗ trợ:");
+                ui.text_edit_singleline(&mut app.connect_ip);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Cổng:");
+                ui.add(egui::DragValue::new(&mut app.connect_port).range(1024..=65535));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Mã mời:");
+                ui.text_edit_singleline(&mut app.connect_invite_code);
+            });
+
+            ui.add_space(6.0);
+            if app.remote_handle.is_none() {
+                if ui.button("🔗 Kết nối qua Wi-Fi").clicked() {
+                    let handle = remote::start_viewer_session(
+                        app.connect_ip.clone(),
+                        app.connect_port,
+                        app.connect_invite_code.clone(),
+                    );
+                    app.remote_handle = Some(handle);
+                    app.remote_is_host = false;
+                }
+            } else if !app.remote_is_host {
+                if ui.button("⏹ Ngắt kết nối").clicked() {
+                    app.stop_remote_session();
+                }
+            }
+            if ui.button("Đặt lại mặc định").clicked() {
+                app.connect_port = DEFAULT_REMOTE_PORT;
+            }
+        });
+    });
+
+    ui.add_space(10.0);
+
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        // Remote Screen Display (UltraViewer-style View Only)
+        if let Some(tex) = &app.remote_screen_tex {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.strong("📺 Màn hình từ xa (Chế độ chỉ xem)");
+                let avail_w = ui.available_width().max(320.0);
+                let size = tex.size_vec2();
+                let scale = (avail_w / size.x.max(1.0)).min(1.0);
+                ui.image((tex.id(), size * scale));
+            });
+            ui.add_space(8.0);
+        }
+
+        // Remote Health Report Summary
+        if let Some(rep) = &app.remote_received_report {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.strong(format!(
+                    "📋 Báo cáo sức khỏe từ máy {} ({})",
+                    rep.hardware.hostname, rep.hardware.os_name
+                ));
+                ui.label(format!(
+                    "CPU: {} ({:.1}%) | RAM trống: {} / {}",
+                    rep.hardware.cpu_brand,
+                    rep.hardware.cpu_usage_percent,
+                    format_bytes(rep.hardware.available_ram_bytes),
+                    format_bytes(rep.hardware.total_ram_bytes)
+                ));
+                if let Some(sys) = &rep.system {
+                    ui.label(format!("Sự kiện lỗi: {} | SFC: {}", sys.events.len(), sys.sfc_summary));
+                }
+            });
+            ui.add_space(8.0);
+        }
+
+        // Chat box
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.strong("💬 Nhắn tin hỗ trợ trong phiên");
+            egui::ScrollArea::vertical()
+                .max_height(100.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for line in &app.remote_chat_log {
+                        ui.label(line);
+                    }
+                });
+            ui.horizontal(|ui| {
+                let enter = ui
+                    .text_edit_singleline(&mut app.remote_chat_input)
+                    .lost_focus()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (ui.button("Gửi").clicked() || enter) && !app.remote_chat_input.trim().is_empty()
+                {
+                    let msg = app.remote_chat_input.trim().to_string();
+                    if let Some(h) = &app.remote_handle {
+                        let _ = h.chat_tx.send(msg.clone());
+                        app.remote_chat_log.push(format!("Bạn: {}", msg));
+                    }
+                    app.remote_chat_input.clear();
+                }
+            });
+        });
+    });
+}
