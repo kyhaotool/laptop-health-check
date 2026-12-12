@@ -56,9 +56,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     let data = collect(app);
     let mut nav_to: Option<Tab> = None;
 
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
+    {
             // Status banner
             theme::glass().show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -361,7 +359,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 .size(10.5)
                 .color(theme::FAINT),
             );
-        });
+    }
 
     if let Some(tab) = nav_to {
         app.active_tab = tab;

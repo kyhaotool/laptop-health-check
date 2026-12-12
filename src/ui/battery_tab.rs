@@ -4,9 +4,7 @@ use crate::ui::{theme, HealthCheckApp};
 use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
+    {
             let battery = app.hw_extra.battery.clone();
             match battery {
                 Some(b) => show_battery(ui, &b),
@@ -15,7 +13,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
             ui.add_space(14.0);
             tips(ui);
-        });
+    }
 }
 
 fn show_battery(ui: &mut egui::Ui, b: &BatteryInfo) {

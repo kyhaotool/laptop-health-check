@@ -3,9 +3,7 @@ use crate::ui::{theme, HealthCheckApp};
 use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
+    {
             let temp = app
                 .last_max_temp_c
                 .or_else(|| app.telemetry.back().and_then(|p| p.max_temp_c));
@@ -173,7 +171,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     ui.add_space(4.0);
                 }
             });
-        });
+    }
 }
 
 fn sensor_row(ui: &mut egui::Ui, name: &str, temp: f32) {

@@ -95,7 +95,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         return;
     };
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    {
         theme::glass().show(ui, |ui| {
             theme::section_label(ui, "System Integrity");
             ui.label(
@@ -167,5 +167,5 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 }
             }
         });
-    });
+    }
 }

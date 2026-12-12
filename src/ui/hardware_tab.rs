@@ -42,7 +42,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     });
     ui.add_space(12.0);
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    {
         // Real-time chart
         theme::glass().show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -140,7 +140,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         } else {
             ui.label("Bấm \"Bắt đầu quét toàn bộ\" ở tab Tổng quan để lấy thông tin chi tiết phân vùng và SMART.");
         }
-    });
+    }
 }
 
 fn draw_telemetry_chart(ui: &mut egui::Ui, points: &VecDeque<TelemetryPoint>) {

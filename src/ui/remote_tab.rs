@@ -168,7 +168,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
     ui.add_space(10.0);
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    {
         // Remote Screen Display (streaming + optional control)
         if let Some(tex) = &app.remote_screen_tex {
             let mut control_click: Option<(f32, f32, bool)> = None;
@@ -399,5 +399,5 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 }
             });
         });
-    });
+    }
 }

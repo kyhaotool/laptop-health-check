@@ -59,7 +59,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         }
     }
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    {
         egui::Grid::new("history_grid")
             .striped(true)
             .min_col_width(70.0)
@@ -102,5 +102,5 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     app.compare_b = None;
                 }
             });
-    });
+    }
 }

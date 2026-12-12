@@ -299,42 +299,41 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         if app.sort_desc { ord.reverse() } else { ord }
     });
 
-    egui::ScrollArea::both().show(ui, |ui| {
-        egui::Grid::new("files_table_grid")
-            .striped(true)
-            .min_col_width(60.0)
-            .show(ui, |ui| {
-                ui.strong("Chọn");
-                ui.strong("Tên tệp");
-                ui.strong("Dung lượng");
-                ui.strong("Truy cập cuối");
-                ui.strong("Đường dẫn");
-                ui.end_row();
+    // File table renders inline (no nested ScrollArea) so the whole page scrolls together.
+    egui::Grid::new("files_table_grid")
+        .striped(true)
+        .min_col_width(60.0)
+        .show(ui, |ui| {
+            ui.strong("Chọn");
+            ui.strong("Tên tệp");
+            ui.strong("Dung lượng");
+            ui.strong("Truy cập cuối");
+            ui.strong("Đường dẫn");
+            ui.end_row();
 
-                for f in rows.iter().take(500) {
-                    let mut checked = app.selected_files.contains(&f.path);
-                    if ui.checkbox(&mut checked, "").changed() {
-                        if checked {
-                            app.selected_files.insert(f.path.clone());
-                        } else {
-                            app.selected_files.remove(&f.path);
-                        }
-                    }
-                    ui.label(&f.name);
-                    ui.label(format_bytes(f.size_bytes));
-                    if f.is_old {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(234, 179, 8),
-                            format!("{} ({} ngày)", f.last_accessed, f.days_since_access),
-                        );
+            for f in rows.iter().take(500) {
+                let mut checked = app.selected_files.contains(&f.path);
+                if ui.checkbox(&mut checked, "").changed() {
+                    if checked {
+                        app.selected_files.insert(f.path.clone());
                     } else {
-                        ui.label(format!("{} ({} ngày)", f.last_accessed, f.days_since_access));
+                        app.selected_files.remove(&f.path);
                     }
-                    ui.monospace(&f.path);
-                    ui.end_row();
                 }
-            });
-    });
+                ui.label(&f.name);
+                ui.label(format_bytes(f.size_bytes));
+                if f.is_old {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(234, 179, 8),
+                        format!("{} ({} ngày)", f.last_accessed, f.days_since_access),
+                    );
+                } else {
+                    ui.label(format!("{} ({} ngày)", f.last_accessed, f.days_since_access));
+                }
+                ui.monospace(&f.path);
+                ui.end_row();
+            }
+        });
 
     // Safe delete confirmation dialog
     if app.show_delete_confirm {

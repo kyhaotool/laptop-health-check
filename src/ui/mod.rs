@@ -1220,17 +1220,21 @@ impl eframe::App for HealthCheckApp {
             )
             .show(ctx, |ui| {
                 theme::paint_background(ui);
-                match self.active_tab {
-                    Tab::Dashboard => dashboard::show(self, ui),
-                    Tab::Battery => battery_tab::show(self, ui),
-                    Tab::Cpu => hardware_tab::show(self, ui),
-                    Tab::Storage => files_tab::show(self, ui),
-                    Tab::Thermal => thermal_tab::show(self, ui),
-                    Tab::Diagnostics => system_tab::show(self, ui),
-                    Tab::Remote => remote_tab::show(self, ui),
-                    Tab::History => history_tab::show(self, ui),
-                    Tab::Settings => settings_tab::show(self, ui),
-                }
+                // Whole page scrolls as one; individual tabs must not nest
+                // their own vertical ScrollArea around the full content.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.active_tab {
+                        Tab::Dashboard => dashboard::show(self, ui),
+                        Tab::Battery => battery_tab::show(self, ui),
+                        Tab::Cpu => hardware_tab::show(self, ui),
+                        Tab::Storage => files_tab::show(self, ui),
+                        Tab::Thermal => thermal_tab::show(self, ui),
+                        Tab::Diagnostics => system_tab::show(self, ui),
+                        Tab::Remote => remote_tab::show(self, ui),
+                        Tab::History => history_tab::show(self, ui),
+                        Tab::Settings => settings_tab::show(self, ui),
+                    });
             });
 
         // Toast
