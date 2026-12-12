@@ -13,6 +13,14 @@ npm i -g github:kyhaotool/laptop-health-check
 laptop-health-check
 ```
 
+Nếu cài lỗi hoặc muốn cài lại sạch:
+```powershell
+npm uninstall -g laptop-health-check
+npm cache clean --force
+npm i -g github:kyhaotool/laptop-health-check#main
+laptop-health-check
+```
+
 ## Linux (sudo, 1 lệnh)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kyhaotool/laptop-health-check/main/scripts/install-linux.sh | sudo bash
