@@ -23,12 +23,21 @@ const MSG_FILE_ACCEPT: u8 = 0x09;
 const MSG_FILE_REJECT: u8 = 0x0A;
 const MSG_FILE_CHUNK: u8 = 0x0B;
 const MSG_FILE_DONE: u8 = 0x0C;
+// Keepalive + host state (backward compatible: older builds ignore unknown types).
+const MSG_PING: u8 = 0x0D;
+const MSG_PONG: u8 = 0x0E;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FileOffer {
     pub id: String,
     pub name: String,
     pub size: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HostState {
+    pub sharing: bool,
+    pub control: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +51,7 @@ pub enum RemoteEvent {
         rgba: Vec<u8>,
     },
     ReportReceived(Box<ScanReport>),
+    HostState(HostState),
     ChatReceived(String),
     FileOfferReceived(FileOffer),
     FileAccepted(String),
@@ -396,6 +406,7 @@ pub fn start_host_session(
                                 )));
                                 continue;
                             }
+                            let _ = stream.set_write_timeout(Some(Duration::from_secs(6)));
                             let _ = write_packet(&mut stream, MSG_AUTH_OK, b"OK");
                             let _ = tx.send(RemoteEvent::PeerConnected(addr.to_string()));
                         }
@@ -413,6 +424,7 @@ pub fn start_host_session(
 
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                     let mut last_frame = std::time::Instant::now() - Duration::from_secs(10);
+                    let mut last_ping = std::time::Instant::now() - Duration::from_secs(10);
                     let mut incoming = IncomingFile::default();
                     while !stop_clone.load(Ordering::SeqCst) {
                         // Outgoing chat/control/file
@@ -534,6 +546,25 @@ pub fn start_host_session(
                                 }
                             }
                         }
+
+                        // Keepalive + tell the viewer whether sharing/control is enabled.
+                        // This also lets a dead viewer be detected when frames are paused.
+                        if last_ping.elapsed() >= Duration::from_secs(1) {
+                            let state = HostState {
+                                sharing: share_screen.load(Ordering::SeqCst),
+                                control: allow_control.load(Ordering::SeqCst),
+                            };
+                            let res = serde_json::to_vec(&state)
+                                .map_err(|e| {
+                                    std::io::Error::new(std::io::ErrorKind::InvalidData, e)
+                                })
+                                .and_then(|b| write_packet(&mut stream, MSG_PING, &b));
+                            if res.is_err() {
+                                let _ = tx.send(RemoteEvent::PeerDisconnected);
+                                break;
+                            }
+                            last_ping = std::time::Instant::now();
+                        }
                         std::thread::sleep(Duration::from_millis(15));
                     }
                 }
@@ -596,7 +627,11 @@ pub fn start_viewer_session(
         }
 
         let mut reader = PacketReader::new();
-        match reader.read_packet_blocking(&mut stream, Duration::from_secs(10)) {
+        let _ = tx.send(RemoteEvent::Status(format!(
+            "Đã kết nối cổng, đang xác thực mã mời với {}...",
+            target
+        )));
+        match reader.read_packet_blocking(&mut stream, Duration::from_secs(8)) {
             Ok((MSG_AUTH_OK, _)) => {
                 let _ = tx.send(RemoteEvent::PeerConnected(target.clone()));
             }
@@ -606,13 +641,20 @@ pub fn start_viewer_session(
                 return;
             }
             _ => {
-                let _ = tx.send(RemoteEvent::Error("Phản hồi xác thực không hợp lệ.".to_string()));
+                let _ = tx.send(RemoteEvent::Error(
+                    "Không nhận được phản hồi xác thực. Máy kia có thể đang bận phiên cũ, sai cổng hoặc chưa mở phiên hỗ trợ."
+                        .to_string(),
+                ));
                 return;
             }
         }
 
         let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(6)));
         let mut incoming = IncomingFile::default();
+        let mut last_rx = std::time::Instant::now();
+        let mut ever_frame = false;
+        let mut host_sharing: Option<bool> = None;
         while !stop_clone.load(Ordering::SeqCst) {
             while let Ok(msg) = out_rx.try_recv() {
                 let res = match &msg {
@@ -645,6 +687,8 @@ pub fn start_viewer_session(
                         }
                     }
                     Ok(Some((MSG_FRAME, payload))) => {
+                        last_rx = std::time::Instant::now();
+                        ever_frame = true;
                         if let Ok(img) = image::load_from_memory(&payload) {
                             let rgba = img.to_rgba8();
                             let (w, h) = rgba.dimensions();
@@ -654,6 +698,21 @@ pub fn start_viewer_session(
                                 rgba: rgba.into_raw(),
                             });
                         }
+                    }
+                    Ok(Some((MSG_PING, payload))) => {
+                        last_rx = std::time::Instant::now();
+                        if let Ok(state) = serde_json::from_slice::<HostState>(&payload) {
+                            host_sharing = Some(state.sharing);
+                            let _ = tx.send(RemoteEvent::HostState(state));
+                        }
+                        // Reply so the host knows this viewer is still alive.
+                        if write_packet(&mut stream, MSG_PONG, b"OK").is_err() {
+                            let _ = tx.send(RemoteEvent::PeerDisconnected);
+                            return;
+                        }
+                    }
+                    Ok(Some((MSG_PONG, _payload))) => {
+                        last_rx = std::time::Instant::now();
                     }
                     Ok(Some((MSG_CHAT, payload))) => {
                         let msg = String::from_utf8_lossy(&payload).to_string();
@@ -710,6 +769,17 @@ pub fn start_viewer_session(
                     }
                 }
             }
+
+            // Detect a half-open / silently dead connection (no FIN received).
+            if (ever_frame || host_sharing == Some(true))
+                && last_rx.elapsed() > Duration::from_secs(15)
+            {
+                let _ = tx.send(RemoteEvent::Error(
+                    "Mất tín hiệu từ máy kia (quá 15 giây không nhận dữ liệu). Bấm Kết nối lại."
+                        .to_string(),
+                ));
+                return;
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
         let _ = tx.send(RemoteEvent::Status("Đã ngắt kết nối.".to_string()));
@@ -731,6 +801,69 @@ mod tests {
         let code = generate_invite_code();
         assert_eq!(code.len(), 8);
         assert!(code.chars().all(|c| c.is_ascii_alphanumeric()));
+    }
+
+    #[test]
+    fn test_host_state_keepalive() {
+        let port = 45913;
+        let code = "STATE123".to_string();
+        let share = Arc::new(AtomicBool::new(false));
+        let allow = Arc::new(AtomicBool::new(false));
+        let rep = Arc::new(Mutex::new(None));
+
+        let host = start_host_session(port, code.clone(), share, allow, rep);
+        std::thread::sleep(Duration::from_millis(150));
+
+        let viewer = start_viewer_session("127.0.0.1".to_string(), port, code);
+        let mut got_state = false;
+        for _ in 0..40 {
+            if let Ok(ev) = viewer.rx.recv_timeout(Duration::from_millis(100)) {
+                if let RemoteEvent::HostState(state) = ev {
+                    assert!(!state.sharing);
+                    assert!(!state.control);
+                    got_state = true;
+                    break;
+                }
+            }
+        }
+        viewer.stop();
+        host.stop();
+        assert!(got_state, "Expected HostState keepalive from host");
+    }
+
+    /// Manual diagnostic test against a real host.
+    /// Run: PROBE_IP=x.x.x.x PROBE_CODE=XXXXXXXX cargo test --release probe_live_remote -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn probe_live_remote() {
+        let ip = std::env::var("PROBE_IP").unwrap_or_else(|_| "127.0.0.1".into());
+        let port: u16 = std::env::var("PROBE_PORT")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(DEFAULT_REMOTE_PORT);
+        let code = std::env::var("PROBE_CODE").unwrap_or_default();
+        let handle = start_viewer_session(ip, port, code);
+        let start = std::time::Instant::now();
+        let mut frames = 0usize;
+        while start.elapsed() < Duration::from_secs(20) {
+            match handle.rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(RemoteEvent::Status(s)) => println!("[probe] status: {}", s),
+                Ok(RemoteEvent::PeerConnected(p)) => println!("[probe] connected: {}", p),
+                Ok(RemoteEvent::PeerDisconnected) => println!("[probe] peer disconnected"),
+                Ok(RemoteEvent::FrameReceived { width, height, .. }) => {
+                    frames += 1;
+                    println!("[probe] frame {}: {}x{}", frames, width, height);
+                    if frames >= 3 {
+                        break;
+                    }
+                }
+                Ok(RemoteEvent::Error(e)) => println!("[probe] error: {}", e),
+                Ok(_) => {}
+                Err(_) => {}
+            }
+        }
+        handle.stop();
+        assert!(frames > 0, "No frame received from host");
     }
 
     #[test]

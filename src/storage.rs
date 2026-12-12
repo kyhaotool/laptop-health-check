@@ -28,6 +28,12 @@ pub struct AppSettings {
     pub auto_scan_interval_minutes: u64,
     #[serde(default)]
     pub start_minimized: bool,
+    /// Kept across restarts so a remote technician can reconnect with the same
+    /// invite code even if the app is restarted (change it with "Đổi mã").
+    #[serde(default)]
+    pub remote_invite_code: Option<String>,
+    #[serde(default)]
+    pub remote_port: Option<u16>,
 }
 
 impl Default for AppSettings {
@@ -37,6 +43,8 @@ impl Default for AppSettings {
             auto_scan_enabled: false,
             auto_scan_interval_minutes: 30,
             start_minimized: false,
+            remote_invite_code: None,
+            remote_port: None,
         }
     }
 }

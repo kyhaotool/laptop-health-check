@@ -131,6 +131,8 @@ pub struct HealthCheckApp {
     pub remote_status: String,
     pub remote_screen_tex: Option<egui::TextureHandle>,
     pub remote_last_frame: Option<(usize, usize, Vec<u8>)>,
+    pub remote_last_frame_at: Option<Instant>,
+    pub remote_host_state: Option<crate::remote::HostState>,
     pub remote_received_report: Option<ScanReport>,
     pub remote_chat_log: Vec<String>,
     pub remote_chat_input: String,
@@ -147,6 +149,13 @@ impl Default for HealthCheckApp {
         let settings = storage::load_settings();
         let mut tel_sys = System::new_all();
         tel_sys.refresh_all();
+
+        let saved_remote_port = settings.remote_port.unwrap_or(DEFAULT_REMOTE_PORT);
+        let saved_invite_code = settings
+            .remote_invite_code
+            .clone()
+            .filter(|c| c.len() == 8)
+            .unwrap_or_else(remote::generate_invite_code);
 
         let mut app = Self {
             lang: Language::Vi,
@@ -208,14 +217,14 @@ impl Default for HealthCheckApp {
             update_status: None,
 
             local_ip: remote::detect_local_ip(),
-            remote_port: DEFAULT_REMOTE_PORT,
-            host_invite_code: remote::generate_invite_code(),
+            remote_port: saved_remote_port,
+            host_invite_code: saved_invite_code,
             share_screen_enabled: true,
             share_screen_atomic: Arc::new(AtomicBool::new(true)),
             allow_remote_control: false,
             allow_remote_control_atomic: Arc::new(AtomicBool::new(false)),
             connect_ip: String::new(),
-            connect_port: DEFAULT_REMOTE_PORT,
+            connect_port: saved_remote_port,
             connect_invite_code: String::new(),
             remote_handle: None,
             remote_is_host: false,
@@ -223,6 +232,8 @@ impl Default for HealthCheckApp {
             remote_status: String::new(),
             remote_screen_tex: None,
             remote_last_frame: None,
+            remote_last_frame_at: None,
+            remote_host_state: None,
             remote_received_report: None,
             remote_chat_log: Vec::new(),
             remote_chat_input: String::new(),
@@ -342,6 +353,8 @@ impl HealthCheckApp {
             auto_scan_enabled: self.auto_scan_enabled,
             auto_scan_interval_minutes: self.auto_scan_interval_minutes.clamp(1, 1440),
             start_minimized: self.start_minimized,
+            remote_invite_code: Some(self.host_invite_code.clone()),
+            remote_port: Some(self.remote_port),
         };
         match storage::save_settings(&s) {
             Ok(_) => {
@@ -587,11 +600,16 @@ impl HealthCheckApp {
             h.stop();
         }
         self.remote_peer = None;
+        self.remote_screen_tex = None;
+        self.remote_last_frame = None;
+        self.remote_last_frame_at = None;
+        self.remote_host_state = None;
         self.remote_status = "Phiên hỗ trợ Wi-Fi đã ngắt.".to_string();
     }
 
     fn poll_remote_events(&mut self, ctx: &egui::Context) {
         let mut should_clear = false;
+        let is_host = self.remote_is_host;
         if let Some(h) = &self.remote_handle {
             while let Ok(ev) = h.rx.try_recv() {
                 match ev {
@@ -599,10 +617,26 @@ impl HealthCheckApp {
                     RemoteEvent::PeerConnected(peer) => {
                         self.remote_peer = Some(peer.clone());
                         self.remote_status = format!("Đã kết nối: {}", peer);
+                        // New session: do not show a frame from a previous connection.
+                        self.remote_screen_tex = None;
+                        self.remote_last_frame = None;
+                        self.remote_last_frame_at = None;
+                        self.remote_host_state = None;
                     }
                     RemoteEvent::PeerDisconnected => {
                         self.remote_peer = None;
-                        self.remote_status = "Đối tác đã ngắt kết nối.".to_string();
+                        if is_host {
+                            self.remote_status =
+                                "Đối tác đã ngắt kết nối. Đang chờ kết nối mới...".to_string();
+                        } else {
+                            // The viewer thread exits after a disconnect: release the
+                            // handle so the "Kết nối" button comes back.
+                            self.remote_status = format!(
+                                "Mất kết nối tới {}. Bấm 'Kết nối qua Wi-Fi' để thử lại.",
+                                self.connect_ip
+                            );
+                            should_clear = true;
+                        }
                     }
                     RemoteEvent::FrameReceived { width, height, rgba } => {
                         let color_img = egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba);
@@ -612,6 +646,10 @@ impl HealthCheckApp {
                             egui::TextureOptions::LINEAR,
                         ));
                         self.remote_last_frame = Some((width, height, rgba));
+                        self.remote_last_frame_at = Some(Instant::now());
+                    }
+                    RemoteEvent::HostState(state) => {
+                        self.remote_host_state = Some(state);
                     }
                     RemoteEvent::ReportReceived(rep) => {
                         self.remote_received_report = Some(*rep);

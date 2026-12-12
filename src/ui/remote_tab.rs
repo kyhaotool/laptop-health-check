@@ -56,7 +56,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 ui.add(egui::DragValue::new(&mut app.remote_port).range(1024..=65535));
             });
             ui.horizontal(|ui| {
-                ui.label("Mã mời (1 lần):");
+                ui.label("Mã mời (giữ nguyên khi mở lại):");
                 ui.strong(
                     egui::RichText::new(&app.host_invite_code)
                         .size(18.0)
@@ -67,6 +67,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     .clicked()
                 {
                     app.host_invite_code = remote::generate_invite_code();
+                    app.save_settings();
                 }
             });
 
@@ -94,6 +95,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             ui.add_space(6.0);
             if app.remote_handle.is_none() {
                 if ui.button("▶ Mở phiên hỗ trợ Wi-Fi").clicked() {
+                    app.save_settings();
                     app.share_screen_atomic
                         .store(app.share_screen_enabled, Ordering::SeqCst);
                     let shared_rep = Arc::new(Mutex::new(app.current_report.clone()));
@@ -133,7 +135,15 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
             ui.add_space(6.0);
             if app.remote_handle.is_none() {
-                if ui.button("🔗 Kết nối qua Wi-Fi").clicked() {
+                if ui.button("🔗 Kết nối / Kết nối lại").clicked() {
+                    // Reset any leftover screen/state from a previous session.
+                    app.remote_peer = None;
+                    app.remote_screen_tex = None;
+                    app.remote_last_frame = None;
+                    app.remote_last_frame_at = None;
+                    app.remote_host_state = None;
+                    app.remote_received_report = None;
+                    app.remote_status = "Đang kết nối...".to_string();
                     let handle = remote::start_viewer_session(
                         app.connect_ip.clone(),
                         app.connect_port,
@@ -163,10 +173,22 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong("📺 Màn hình từ xa (streaming)");
-                    if app.allow_remote_control {
-                        ui.colored_label(egui::Color32::from_rgb(234, 179, 8), "• Điều khiển đang bật (nếu máy kia cho phép)");
-                    } else {
-                        ui.label(egui::RichText::new("• Chế độ xem").weak());
+                    match &app.remote_host_state {
+                        Some(state) if state.control => {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(34, 197, 94),
+                                "• Máy kia đã cho phép điều khiển",
+                            );
+                        }
+                        Some(_) => {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(234, 179, 8),
+                                "• Chế độ xem (máy kia chưa cho phép điều khiển)",
+                            );
+                        }
+                        None => {
+                            ui.label(egui::RichText::new("• Chế độ xem").weak());
+                        }
                     }
                 });
                 let avail_w = ui.available_width().max(320.0);
@@ -234,6 +256,50 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     let _ = h.tx.send(OutgoingMsg::Control(remote::ControlEvent::MouseMove { x, y }));
                 }
             }
+            ui.add_space(8.0);
+        } else if !app.remote_is_host && app.remote_handle.is_some() {
+            // Connected but no frame yet: explain what is happening instead of
+            // showing an empty area (this is the most common "không thấy màn hình" case).
+            egui::Frame::group(ui.style())
+                .fill(egui::Color32::from_rgba_unmultiplied(234, 179, 8, 22))
+                .show(ui, |ui| {
+                    ui.strong("📺 Chưa nhận được hình ảnh từ máy kia");
+                    if app.remote_peer.is_some() {
+                        if let Some(state) = &app.remote_host_state {
+                            ui.label(format!(
+                                "Máy kia báo: chia sẻ màn hình {} • điều khiển {}",
+                                if state.sharing { "BẬT" } else { "TẮT" },
+                                if state.control { "BẬT" } else { "TẮT" }
+                            ));
+                            if !state.sharing {
+                                ui.colored_label(
+                                    egui::Color32::from_rgb(234, 179, 8),
+                                    "Máy bên kia đang TẮT chia sẻ màn hình. Nhờ họ bật ô 'Cho phép xem màn hình (streaming)'.",
+                                );
+                            }
+                        }
+                        ui.label(
+                            "Kiểm tra máy bên kia đã bật 'Cho phép xem màn hình (streaming)' và không bị khoá màn hình.",
+                        );
+                        if let Some(t) = app.remote_last_frame_at {
+                            ui.small(format!(
+                                "Lần cuối nhận hình: {} giây trước.",
+                                t.elapsed().as_secs()
+                            ));
+                        }
+                        ui.small(
+                            "Nếu máy kia vừa mở lại phiên với mã mời mới: bấm Ngắt kết nối rồi Kết nối lại.",
+                        );
+                        if ui.button("⏹ Ngắt để kết nối lại").clicked() {
+                            app.stop_remote_session();
+                        }
+                    } else {
+                        ui.label("Đang kết nối/xác thực mã mời với máy kia...");
+                        ui.small(
+                            "Nếu quá 10 giây vẫn ở trạng thái này, kiểm tra IP/cổng/mã mời và đảm bảo máy kia đã bấm 'Mở phiên hỗ trợ Wi-Fi'.",
+                        );
+                    }
+                });
             ui.add_space(8.0);
         }
 
