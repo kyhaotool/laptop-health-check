@@ -22,7 +22,8 @@ jobs:
 
       - name: Install system deps
         run: |
-          sudo apt-get update
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list || true
+          sudo apt-get update || true
           sudo apt-get install -y \
             build-essential pkg-config \
             libxkbcommon-dev libwayland-dev libxcb1-dev libxcb-render0-dev \
@@ -119,7 +120,7 @@ jobs:
       - name: Install deps
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed git rust cargo pkgconf wayland libxkbcommon libxcb libx11 mesa gtk3 pipewire libpipewire
+          pacman -S --noconfirm --needed git rust cargo pkgconf wayland libxkbcommon libxcb libx11 mesa gtk3 pipewire clang llvm-libs
 
       - uses: actions/checkout@v4
 
