@@ -13,10 +13,14 @@ npm i -g github:kyhaotool/laptop-health-check
 laptop-health-check
 ```
 
-Nếu cài lỗi hoặc muốn cài lại sạch:
+Nếu cài lỗi hoặc muốn cài lại sạch (xóa kỹ bản hỏng):
 ```powershell
 npm uninstall -g laptop-health-check
 npm cache clean --force
+# Xóa thủ công phần còn sót (nếu còn)
+Remove-Item -Recurse -Force "$env:APPDATA\npm\node_modules\laptop-health-check" -ErrorAction SilentlyContinue
+Remove-Item -Force "$env:APPDATA\npm\laptop-health-check*" -ErrorAction SilentlyContinue
+# Cài lại
 npm i -g github:kyhaotool/laptop-health-check#main
 laptop-health-check
 ```
