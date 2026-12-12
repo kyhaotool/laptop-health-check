@@ -299,7 +299,11 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         if app.sort_desc { ord.reverse() } else { ord }
     });
 
-    // File table renders inline (no nested ScrollArea) so the whole page scrolls together.
+    // File table: horizontal scroll only, so wide columns stay reachable while the
+    // page itself keeps a single vertical scroll.
+    egui::ScrollArea::horizontal()
+        .id_salt("files_table_hscroll")
+        .show(ui, |ui| {
     egui::Grid::new("files_table_grid")
         .striped(true)
         .min_col_width(60.0)
@@ -333,6 +337,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 ui.monospace(&f.path);
                 ui.end_row();
             }
+        });
         });
 
     // Safe delete confirmation dialog
@@ -381,3 +386,4 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             });
     }
 }
+
