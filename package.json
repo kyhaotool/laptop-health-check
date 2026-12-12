@@ -1,6 +1,6 @@
 {
   "name": "laptop-health-check",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Laptop Health Check binary installer (no source)",
   "license": "UNLICENSED",
   "repository": {
