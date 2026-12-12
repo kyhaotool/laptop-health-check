@@ -253,8 +253,12 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: List artifacts
-        run: ls -lah artifacts
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          ls -lah
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
