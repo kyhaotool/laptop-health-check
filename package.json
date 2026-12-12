@@ -1,0 +1,25 @@
+{
+  "name": "laptop-health-check",
+  "version": "1.0.1",
+  "description": "Transparent local laptop health diagnostics (downloads platform binary)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kyhaotool/laptop-health-check.git"
+  },
+  "homepage": "https://github.com/kyhaotool/laptop-health-check",
+  "bin": {
+    "laptop-health-check": "npm/bin/laptop-health-check.js"
+  },
+  "scripts": {
+    "postinstall": "node npm/install.js"
+  },
+  "files": [
+    "npm/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

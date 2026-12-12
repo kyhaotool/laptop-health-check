@@ -37,31 +37,37 @@
 
 ### Windows 10/11 (x64)
 
-- **Bản cài đặt (khuyến nghị):** tải `LaptopHealthCheck-Setup-<version>-x64.exe` → chạy → làm theo hướng dẫn. Bản cài sẽ tạo shortcut Desktop/Start Menu và mục gỡ cài trong Control Panel.
-- **Bản portable:** tải `LaptopHealthCheck-<version>-windows-x64-portable.zip` → giải nén → chạy `laptop-health-check.exe`.
+- **Tải trực tiếp `.exe` (portable):** https://github.com/kyhaotool/laptop-health-check/releases/latest (file `laptop-health-check-*-windows-x64.exe`)
+- **Bản cài đặt (Setup):** tải `LaptopHealthCheck-Setup-<version>-x64.exe` từ Releases → chạy cài đặt (tạo shortcut + gỡ cài trong Control Panel).
+- **Cài qua npm (Windows/macOS/Linux, cần Node.js 18+):**
+  ```powershell
+  npm i -g github:kyhaotool/laptop-health-check
+  laptop-health-check
+  ```
 
-> Bản build chưa ký số (code signing certificate). Windows SmartScreen có thể hiện cảnh báo — chọn **More info → Run anyway** nếu bạn tin nguồn này. Mã nguồn đầy đủ có trong repo để kiểm chứng.
+> Bản build chưa ký số (code signing certificate). Windows SmartScreen có thể hiện cảnh báo — chọn **More info → Run anyway** nếu bạn tin nguồn này. Kiểm tra hash với `SHA256SUMS.txt` trong Release.
 
-### Linux (Debian / Ubuntu / Linux Mint…)
+### Linux (sudo / một lệnh)
 
-Tải `laptop-health-check_<version>_amd64.deb` rồi:
+```bash
+curl -fsSL https://raw.githubusercontent.com/kyhaotool/laptop-health-check/main/scripts/install-linux.sh | sudo bash
+```
+
+Hoặc Debian/Ubuntu (`.deb`):
 
 ```bash
 sudo apt install ./laptop-health-check_<version>_amd64.deb
 ```
 
-Hoặc dùng bản tar.gz (không cần quyền hệ thống):
+Hoặc cài thủ công từ tar.gz:
 
 ```bash
 tar -xzf laptop-health-check-<version>-linux-x86_64.tar.gz
 cd laptop-health-check-<version>-linux-x86_64
-./install.sh            # cài cho user hiện tại vào ~/.local
-# hoặc: ./install.sh --system   # cài toàn hệ thống vào /usr/local (cần sudo)
+sudo ./install.sh --system
 ```
 
 ### Arch Linux / Manjaro
-
-Tải `laptop-health-check-<version>-1-x86_64.pkg.tar.zst` rồi:
 
 ```bash
 sudo pacman -U laptop-health-check-<version>-1-x86_64.pkg.tar.zst
