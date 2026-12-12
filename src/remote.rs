@@ -738,9 +738,10 @@ mod tests {
         let port = 45912;
         let code = "TEST8899".to_string();
         let share = Arc::new(AtomicBool::new(false));
+        let allow = Arc::new(AtomicBool::new(false));
         let rep = Arc::new(Mutex::new(None));
 
-        let host = start_host_session(port, code.clone(), share, rep);
+        let host = start_host_session(port, code.clone(), share, allow, rep);
         std::thread::sleep(Duration::from_millis(120));
 
         // 1. Wrong code should error
