@@ -246,34 +246,13 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
             // Four metric cards
             let metrics = build_metrics(&data);
-            let wide = ui.available_width() > 930.0;
-            if wide {
-                ui.columns(4, |cols| {
-                    for (i, metric) in metrics.iter().enumerate() {
-                        if metric_card(&mut cols[i], metric).clicked() {
-                            nav_to = Some(metric.tab);
-                        }
+            ui.columns(4, |cols| {
+                for (i, metric) in metrics.iter().enumerate() {
+                    if metric_card(&mut cols[i], metric).clicked() {
+                        nav_to = Some(metric.tab);
                     }
-                });
-            } else {
-                ui.columns(2, |cols| {
-                    if metric_card(&mut cols[0], &metrics[0]).clicked() {
-                        nav_to = Some(metrics[0].tab);
-                    }
-                    if metric_card(&mut cols[1], &metrics[1]).clicked() {
-                        nav_to = Some(metrics[1].tab);
-                    }
-                });
-                ui.add_space(14.0);
-                ui.columns(2, |cols| {
-                    if metric_card(&mut cols[0], &metrics[2]).clicked() {
-                        nav_to = Some(metrics[2].tab);
-                    }
-                    if metric_card(&mut cols[1], &metrics[3]).clicked() {
-                        nav_to = Some(metrics[3].tab);
-                    }
-                });
-            }
+                }
+            });
 
             ui.add_space(14.0);
 
@@ -800,7 +779,7 @@ fn level_rank(level: HealthLevel) -> u8 {
 fn headline(level: HealthLevel, score: u8) -> &'static str {
     match level {
         HealthLevel::Good if score >= 92 => "Máy của bạn đang ở trạng thái tuyệt vời",
-        HealthLevel::Good => "Máy hoạt động khỏe mạnh",
+        HealthLevel::Good => "Tất cả hệ thống quan trọng ổn định",
         HealthLevel::Warning => "Máy cần được chú ý vài mục",
         HealthLevel::Critical => "Cần xử lý ngay để tránh hỏng hóc",
         HealthLevel::Unknown => "Đang thu thập dữ liệu sức khỏe",
