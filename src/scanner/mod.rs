@@ -2,6 +2,7 @@ pub mod admin;
 pub mod files;
 pub mod hardware;
 pub mod system;
+pub mod usage;
 
 use crate::models::{FileScanResult, HardwareInfo, ScanReport, SystemHealthResult};
 use chrono::Local;

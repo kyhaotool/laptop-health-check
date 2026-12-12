@@ -83,6 +83,12 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
     ui.add_space(12.0);
 
+    folder_usage(app, ui);
+    let ctx = ui.ctx().clone();
+    delete_confirm_dialog(app, &ctx);
+
+    ui.add_space(12.0);
+
     ui.horizontal(|ui| {
         theme::section_label(ui, "File Scanner");
         ui.label(
@@ -340,50 +346,281 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         });
         });
 
-    // Safe delete confirmation dialog
-    if app.show_delete_confirm {
-        let paths: Vec<String> = app.selected_files.iter().cloned().collect();
-        egui::Window::new("Xác nhận xóa tệp tin")
-            .collapsible(false)
-            .resizable(true)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ui.ctx(), |ui| {
-                ui.colored_label(
-                    egui::Color32::from_rgb(239, 68, 68),
-                    format!("Bạn sắp xóa vĩnh viễn {} tệp tin sau:", paths.len()),
-                );
-                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                    for p in &paths {
-                        ui.monospace(p);
+
+}
+
+fn delete_confirm_dialog(app: &mut HealthCheckApp, ctx: &egui::Context) {
+    if !app.show_delete_confirm {
+        return;
+    }
+    let paths: Vec<String> = app.selected_files.iter().cloned().collect();
+    egui::Window::new("Xác nhận xóa tệp tin")
+        .collapsible(false)
+        .resizable(true)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.colored_label(
+                egui::Color32::from_rgb(239, 68, 68),
+                format!("Bạn sắp xóa vĩnh viễn {} tệp tin sau:", paths.len()),
+            );
+            egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                for p in &paths {
+                    ui.monospace(p);
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Xác nhận XÓA").clicked() {
+                    let results = file_scanner::delete_files_safely(&paths);
+                    let ok_count = results.iter().filter(|(_, r)| r.is_ok()).count();
+                    let err_count = results.len() - ok_count;
+                    if let Some(rep) = &mut app.current_report {
+                        if let Some(f_res) = &mut rep.files {
+                            let deleted_set: std::collections::HashSet<String> = results
+                                .into_iter()
+                                .filter_map(|(p, r)| if r.is_ok() { Some(p) } else { None })
+                                .collect();
+                            f_res.matching_files.retain(|f| !deleted_set.contains(&f.path));
+                        }
                     }
-                });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Xác nhận XÓA").clicked() {
-                        let results = file_scanner::delete_files_safely(&paths);
-                        let ok_count = results.iter().filter(|(_, r)| r.is_ok()).count();
-                        let err_count = results.len() - ok_count;
-                        if let Some(rep) = &mut app.current_report {
-                            if let Some(f_res) = &mut rep.files {
-                                let deleted_set: std::collections::HashSet<String> = results
-                                    .into_iter()
-                                    .filter_map(|(p, r)| if r.is_ok() { Some(p) } else { None })
-                                    .collect();
-                                f_res.matching_files.retain(|f| !deleted_set.contains(&f.path));
+                    app.selected_files.clear();
+                    app.show_delete_confirm = false;
+                    app.delete_feedback = Some(format!(
+                        "Đã xóa {} tệp (thất bại: {}).",
+                        ok_count, err_count
+                    ));
+                    // Refresh the folder browser after deletions.
+                    app.du_cache.clear();
+                    app.start_dir_usage_scan();
+                }
+                if ui.button("Hủy").clicked() {
+                    app.show_delete_confirm = false;
+                }
+            });
+        });
+}
+
+/// Disk-usage style folder browser: aggregate per subfolder, drill down to
+/// find big files that can be deleted.
+fn folder_usage(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
+    if app.du_usage.is_none() && !app.du_scanning() {
+        app.start_dir_usage_scan();
+    }
+
+    ui.horizontal(|ui| {
+        theme::section_label(ui, "Dung lượng theo thư mục");
+        ui.label(
+            egui::RichText::new("Mở từng thư mục để tìm tệp có thể xoá")
+                .size(10.5)
+                .color(theme::MUTED),
+        );
+    });
+    ui.add_space(4.0);
+
+    theme::glass().show(ui, |ui| {
+        // Breadcrumb + actions
+        let mut go: Option<std::path::PathBuf> = None;
+        ui.horizontal(|ui| {
+            let home = std::path::PathBuf::from(file_scanner::default_scan_root());
+            if ui
+                .small_button("🏠")
+                .on_hover_text("Thư mục gốc")
+                .clicked()
+            {
+                go = Some(home.clone());
+            }
+            if let Ok(rel) = app.du_path.strip_prefix(&home) {
+                let mut acc = home.clone();
+                for comp in rel.components() {
+                    acc.push(comp);
+                    ui.label(egui::RichText::new("›").color(theme::FAINT));
+                    let name = comp.as_os_str().to_string_lossy().to_string();
+                    if ui.selectable_label(false, name).clicked() {
+                        go = Some(acc.clone());
+                    }
+                }
+            } else {
+                ui.label(
+                    egui::RichText::new(app.du_path.to_string_lossy())
+                        .size(11.0)
+                        .color(theme::MUTED),
+                );
+            }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("🔄 Quét lại").clicked() {
+                    app.du_cache.remove(&app.du_path);
+                    app.start_dir_usage_scan();
+                }
+            });
+        });
+        if let Some(p) = go {
+            app.navigate_du(p);
+        }
+
+        ui.add_space(4.0);
+        if app.du_scanning() {
+            let scanned = app
+                .du_progress
+                .load(std::sync::atomic::Ordering::Relaxed);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(
+                    egui::RichText::new(format!("Đang quét… {} mục", thousands(scanned)))
+                        .size(11.0)
+                        .color(theme::MUTED),
+                );
+            });
+            ui.add_space(4.0);
+        }
+
+        let usage = app.du_usage.clone();
+        let Some(usage) = usage else {
+            return;
+        };
+
+        ui.label(
+            egui::RichText::new(format!(
+                "Tổng: {} • {} mục",
+                format_bytes(usage.total_size),
+                thousands(usage.total_items)
+            ))
+            .size(11.5)
+            .color(theme::MUTED),
+        );
+        ui.add_space(6.0);
+
+        if usage.entries.is_empty() {
+            ui.label(
+                egui::RichText::new("Thư mục trống hoặc không có quyền truy cập.")
+                    .size(11.5)
+                    .color(theme::MUTED),
+            );
+        } else {
+            const MAX_ROWS: usize = 400;
+            let mut pending_nav: Option<std::path::PathBuf> = None;
+            let total = usage.total_size.max(1) as f32;
+
+            egui::Grid::new("du_grid")
+                .striped(true)
+                .min_col_width(56.0)
+                .show(ui, |ui| {
+                    ui.strong("Tên");
+                    ui.strong("%");
+                    ui.strong("Dung lượng");
+                    ui.strong("Số mục");
+                    ui.strong("Cập nhật");
+                    ui.strong("");
+                    ui.end_row();
+
+                    for e in usage.entries.iter().take(MAX_ROWS) {
+                        let pct = e.size as f32 / total;
+                        let color = if e.is_dir { theme::CYAN } else { theme::BLUE };
+                        let icon = if e.is_dir { "📁" } else { "📄" };
+
+                        let name = ui.selectable_label(false, format!("{icon} {}", e.name));
+                        if name.clicked() && e.is_dir {
+                            pending_nav = Some(e.path.clone());
+                        }
+
+                        ui.horizontal(|ui| {
+                            pct_bar(ui, pct, color, 64.0);
+                            ui.label(
+                                egui::RichText::new(format!("{:.1}%", pct * 100.0))
+                                    .size(10.5)
+                                    .color(theme::MUTED),
+                            );
+                        });
+                        ui.label(format_bytes(e.size));
+                        ui.label(thousands(e.items));
+                        ui.label(
+                            e.modified
+                                .map(ago)
+                                .unwrap_or_else(|| "-".to_string()),
+                        );
+
+                        if e.is_dir {
+                            if ui.small_button("Mở ›").clicked() {
+                                pending_nav = Some(e.path.clone());
+                            }
+                        } else {
+                            let key = e.path.to_string_lossy().to_string();
+                            let mut checked = app.selected_files.contains(&key);
+                            if ui.checkbox(&mut checked, "").changed() {
+                                if checked {
+                                    app.selected_files.insert(key);
+                                } else {
+                                    app.selected_files.remove(&key);
+                                }
                             }
                         }
-                        app.selected_files.clear();
-                        app.show_delete_confirm = false;
-                        app.delete_feedback = Some(format!(
-                            "Đã xóa {} tệp (thất bại: {}).",
-                            ok_count, err_count
-                        ));
-                    }
-                    if ui.button("Hủy").clicked() {
-                        app.show_delete_confirm = false;
+                        ui.end_row();
                     }
                 });
-            });
+
+            if usage.entries.len() > MAX_ROWS {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Hiển thị {} mục lớn nhất / tổng {} mục.",
+                        MAX_ROWS,
+                        usage.entries.len()
+                    ))
+                    .size(10.5)
+                    .color(theme::FAINT),
+                );
+            }
+            if let Some(p) = pending_nav {
+                app.navigate_du(p);
+            }
+
+            let sel = app.selected_files.len();
+            if sel > 0 {
+                ui.add_space(4.0);
+                if ui
+                    .add(
+                        egui::Button::new(format!("🗑 Xoá {} tệp đã chọn...", sel))
+                            .fill(egui::Color32::from_rgb(220, 38, 38)),
+                    )
+                    .clicked()
+                {
+                    app.show_delete_confirm = true;
+                }
+            }
+        }
+    });
+}
+
+fn pct_bar(ui: &mut egui::Ui, pct: f32, color: egui::Color32, width: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 8.0), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 4.0, theme::a(theme::CYAN, 26));
+    if pct > 0.0 {
+        let mut fill = rect;
+        fill.set_width((rect.width() * pct.clamp(0.0, 1.0)).max(2.0));
+        ui.painter().rect_filled(fill, 4.0, color);
     }
 }
 
+fn ago(t: std::time::SystemTime) -> String {
+    let dt: chrono::DateTime<chrono::Local> = t.into();
+    let days = (chrono::Local::now() - dt).num_days();
+    if days <= 0 {
+        "Hôm nay".to_string()
+    } else if days == 1 {
+        "1 ngày".to_string()
+    } else {
+        format!("{} ngày", days)
+    }
+}
+
+fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}

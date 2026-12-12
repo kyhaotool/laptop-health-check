@@ -105,6 +105,13 @@ pub struct HealthCheckApp {
     pub show_delete_confirm: bool,
     pub delete_feedback: Option<String>,
 
+    // Storage folder browser (disk-usage style drill-down)
+    pub du_path: std::path::PathBuf,
+    pub du_usage: Option<crate::scanner::usage::DirUsage>,
+    pub du_cache: std::collections::HashMap<std::path::PathBuf, crate::scanner::usage::DirUsage>,
+    pub du_rx: Option<Receiver<(std::path::PathBuf, crate::scanner::usage::DirUsage)>>,
+    pub du_progress: Arc<std::sync::atomic::AtomicU64>,
+
     // History tab state
     pub history: Vec<HistoryRecord>,
     pub compare_a: Option<usize>,
@@ -171,6 +178,8 @@ impl Default for HealthCheckApp {
             .filter(|c| c.len() == 8)
             .unwrap_or_else(remote::generate_invite_code);
 
+        let scan_root = file_scanner::default_scan_root();
+
         let mut app = Self {
             lang: Language::Vi,
             active_tab: Tab::Dashboard,
@@ -190,7 +199,7 @@ impl Default for HealthCheckApp {
             )],
             show_live_log_panel: false,
 
-            scan_root: file_scanner::default_scan_root(),
+            scan_root: scan_root.clone(),
             min_size_bytes: 500 * 1024 * 1024, // Default 500 MB (adjustable 1B - 10GB)
             size_unit: SizeUnit::MB,
             size_input_val: 500.0,
@@ -215,6 +224,12 @@ impl Default for HealthCheckApp {
             selected_files: HashSet::new(),
             show_delete_confirm: false,
             delete_feedback: None,
+
+            du_path: std::path::PathBuf::from(&scan_root),
+            du_usage: None,
+            du_cache: std::collections::HashMap::new(),
+            du_rx: None,
+            du_progress: Arc::new(std::sync::atomic::AtomicU64::new(0)),
 
             history,
             compare_a: None,
@@ -784,6 +799,59 @@ impl HealthCheckApp {
         }
     }
 
+    pub fn du_scanning(&self) -> bool {
+        self.du_rx.is_some()
+    }
+
+    /// Open a folder in the storage browser (cached results are instant).
+    pub fn navigate_du(&mut self, path: std::path::PathBuf) {
+        self.du_path = path;
+        if let Some(cached) = self.du_cache.get(&self.du_path).cloned() {
+            self.du_rx = None;
+            self.du_usage = Some(cached);
+        } else {
+            self.du_usage = None;
+            self.start_dir_usage_scan();
+        }
+    }
+
+    /// Start a background disk-usage scan for `du_path`.
+    pub fn start_dir_usage_scan(&mut self) {
+        self.du_progress
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.du_rx = Some(rx);
+        let path = self.du_path.clone();
+        let counter = self.du_progress.clone();
+        std::thread::spawn(move || {
+            let usage = crate::scanner::usage::scan_dir(&path, &counter);
+            let _ = tx.send((path, usage));
+        });
+    }
+
+    fn tick_dir_usage(&mut self) {
+        let mut done = None;
+        if let Some(rx) = &self.du_rx {
+            match rx.try_recv() {
+                Ok(v) => done = Some(v),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.du_rx = None;
+                }
+            }
+        }
+        if let Some((path, usage)) = done {
+            self.du_rx = None;
+            if self.du_cache.len() > 64 {
+                self.du_cache.clear();
+            }
+            self.du_cache.insert(path.clone(), usage.clone());
+            if path == self.du_path {
+                self.du_usage = Some(usage);
+            }
+        }
+    }
+
     fn tick_disks(&mut self) {
         if self.last_disk_tick.elapsed() < Duration::from_secs(30) {
             return;
@@ -985,6 +1053,7 @@ impl eframe::App for HealthCheckApp {
         self.poll_remote_events(ctx);
         self.tick_telemetry();
         self.tick_hw_extra();
+        self.tick_dir_usage();
         self.tick_disks();
         self.maybe_run_auto_scan();
         self.poll_update_check();
