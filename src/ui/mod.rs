@@ -293,7 +293,7 @@ impl HealthCheckApp {
     /// Show a toast and keep it in the persisted notifications history.
     pub fn notify(&mut self, message: impl Into<String>) {
         let message = message.into();
-        self.notify(message.clone());
+        self.status_toast = Some(message.clone());
         self.notifications.push(crate::models::NotificationEntry {
             timestamp: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
             message,
