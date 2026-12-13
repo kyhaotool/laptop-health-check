@@ -235,5 +235,7 @@ pub fn delete_history_record(id: i64) -> Result<(), String> {
     let conn = open_db()?;
     conn.execute("DELETE FROM scan_history WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
+    // Reclaim the space of the deleted report instead of leaving the DB bloated.
+    let _ = conn.execute_batch("VACUUM;");
     Ok(())
 }
