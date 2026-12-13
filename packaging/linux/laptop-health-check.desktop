@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Laptop Health Check
+Name[vi]=Kiểm tra Sức khỏe Laptop
+Comment=Transparent local hardware, system and disk diagnostics
+Comment[vi]=Chẩn đoán phần cứng, hệ thống và ổ cứng cục bộ, minh bạch
+Exec=laptop-health-check
+TryExec=laptop-health-check
+Icon=laptop-health-check
+Terminal=false
+Categories=System;Monitor;Utility;
+Keywords=health;disk;smart;laptop;diagnostic;storage;
+Keywords[vi]=sức khỏe;ổ cứng;tệp tin;chẩn đoán;laptop;
+StartupNotify=true
+StartupWMClass=laptop-health-check

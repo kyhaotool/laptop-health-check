@@ -1,0 +1,310 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  APP_NAME: laptop-health-check
+  APP_DISPLAY: Laptop Health Check
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system deps
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list || true
+          sudo apt-get update || true
+          sudo apt-get install -y \
+            build-essential pkg-config \
+            libxkbcommon-dev libwayland-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libx11-dev \
+            libgl1-mesa-dev libgbm-dev libdrm-dev libegl1-mesa-dev \
+            libgtk-3-dev libssl-dev \
+            libpipewire-0.3-dev libspa-0.2-dev libclang-dev \
+            rpm fakeroot
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(grep '^version' Cargo.toml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Version: $VER"
+
+      - name: Build release
+        run: cargo build --release --verbose
+
+      - name: Test
+        run: cargo test --release --verbose
+
+      - name: Package tar.gz
+        shell: bash
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          STAGE="dist/${APP_NAME}-${VER}-linux-x86_64"
+          mkdir -p "$STAGE"
+          cp target/release/${APP_NAME} "$STAGE/"
+          cp README.md LICENSE install.sh "$STAGE/"
+          cp packaging/linux/${APP_NAME}.desktop "$STAGE/"
+          cp packaging/linux/com.kyhaotool.LaptopHealthCheck.metainfo.xml "$STAGE/"
+          cp packaging/icons/${APP_NAME}.svg "$STAGE/"
+          cp packaging/icons/${APP_NAME}.png "$STAGE/"
+          chmod +x "$STAGE/${APP_NAME}" "$STAGE/install.sh"
+          tar -C dist -czf "dist/${APP_NAME}-${VER}-linux-x86_64.tar.gz" "${APP_NAME}-${VER}-linux-x86_64"
+
+      - name: Package .deb
+        shell: bash
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          PKGROOT="dist/deb/${APP_NAME}_${VER}_amd64"
+          mkdir -p "$PKGROOT/DEBIAN" \
+                   "$PKGROOT/usr/bin" \
+                   "$PKGROOT/usr/share/applications" \
+                   "$PKGROOT/usr/share/icons/hicolor/scalable/apps" \
+                   "$PKGROOT/usr/share/icons/hicolor/256x256/apps" \
+                   "$PKGROOT/usr/share/metainfo" \
+                   "$PKGROOT/usr/share/doc/${APP_NAME}"
+          cp target/release/${APP_NAME} "$PKGROOT/usr/bin/${APP_NAME}"
+          chmod 755 "$PKGROOT/usr/bin/${APP_NAME}"
+          cp packaging/linux/${APP_NAME}.desktop "$PKGROOT/usr/share/applications/"
+          cp packaging/icons/${APP_NAME}.svg "$PKGROOT/usr/share/icons/hicolor/scalable/apps/"
+          cp packaging/icons/${APP_NAME}.png "$PKGROOT/usr/share/icons/hicolor/256x256/apps/"
+          cp packaging/linux/com.kyhaotool.LaptopHealthCheck.metainfo.xml "$PKGROOT/usr/share/metainfo/"
+          cp README.md LICENSE "$PKGROOT/usr/share/doc/${APP_NAME}/"
+          cat > "$PKGROOT/DEBIAN/control" <<EOF
+          Package: ${APP_NAME}
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: kyhaotool <kyhaotool@users.noreply.github.com>
+          Homepage: https://github.com/kyhaotool/laptop-health-check
+          Depends: libc6, libgcc-s1, libxkbcommon0, libwayland-client0, libxcb1, libx11-6, libgl1, libgtk-3-0
+          Description: Transparent local laptop health diagnostics
+           Laptop Health Check scans hardware, system logs and disk files locally.
+           It does not run in background and does not send data anywhere.
+          EOF
+          # remove leading spaces from control file
+          sed -i 's/^          //' "$PKGROOT/DEBIAN/control"
+          dpkg-deb --build --root-owner-group "$PKGROOT" "dist/${APP_NAME}_${VER}_amd64.deb"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+
+  build-arch:
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install deps
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed git rust cargo pkgconf wayland libxkbcommon libxcb libx11 mesa gtk3 pipewire clang llvm-libs
+
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(grep '^version' Cargo.toml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: cargo build --release --verbose
+
+      - name: Package Arch pkg.tar.zst
+        shell: bash
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          PKGROOT="pkgroot"
+          mkdir -p "$PKGROOT/usr/bin" \
+                   "$PKGROOT/usr/share/applications" \
+                   "$PKGROOT/usr/share/icons/hicolor/scalable/apps" \
+                   "$PKGROOT/usr/share/icons/hicolor/256x256/apps" \
+                   "$PKGROOT/usr/share/metainfo" \
+                   "$PKGROOT/usr/share/licenses/${APP_NAME}" \
+                   "$PKGROOT/usr/share/doc/${APP_NAME}"
+          install -Dm755 target/release/${APP_NAME} "$PKGROOT/usr/bin/${APP_NAME}"
+          install -Dm644 packaging/linux/${APP_NAME}.desktop "$PKGROOT/usr/share/applications/${APP_NAME}.desktop"
+          install -Dm644 packaging/icons/${APP_NAME}.svg "$PKGROOT/usr/share/icons/hicolor/scalable/apps/${APP_NAME}.svg"
+          install -Dm644 packaging/icons/${APP_NAME}.png "$PKGROOT/usr/share/icons/hicolor/256x256/apps/${APP_NAME}.png"
+          install -Dm644 packaging/linux/com.kyhaotool.LaptopHealthCheck.metainfo.xml "$PKGROOT/usr/share/metainfo/com.kyhaotool.LaptopHealthCheck.metainfo.xml"
+          install -Dm644 LICENSE "$PKGROOT/usr/share/licenses/${APP_NAME}/LICENSE"
+          install -Dm644 README.md "$PKGROOT/usr/share/doc/${APP_NAME}/README.md"
+          # .PKGINFO
+          SIZE=$(du -sb "$PKGROOT" | awk '{print $1}')
+          cat > "$PKGROOT/.PKGINFO" <<EOF
+          pkgname = ${APP_NAME}
+          pkgbase = ${APP_NAME}
+          pkgver = ${VER}-1
+          pkgdesc = Transparent local laptop health diagnostics
+          url = https://github.com/kyhaotool/laptop-health-check
+          builddate = $(date +%s)
+          packager = kyhaotool <kyhaotool@users.noreply.github.com>
+          size = ${SIZE}
+          arch = x86_64
+          license = MIT
+          depend = gcc-libs
+          depend = glibc
+          depend = libxkbcommon
+          depend = wayland
+          depend = libxcb
+          depend = libx11
+          depend = mesa
+          depend = gtk3
+          EOF
+          sed -i 's/^          //' "$PKGROOT/.PKGINFO"
+          mkdir -p dist
+          tar --numeric-owner --owner=0 --group=0 -C "$PKGROOT" -c . | zstd -T0 -19 -o "dist/${APP_NAME}-${VER}-1-x86_64.pkg.tar.zst"
+
+      - name: Upload Arch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-artifact
+          path: dist/*.pkg.tar.zst
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(grep '^version' Cargo.toml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Build release
+        run: cargo build --release --verbose
+
+      - name: Test
+        run: cargo test --release --verbose
+
+      - name: Sign raw exe (optional)
+        if: ${{ env.WINDOWS_CODESIGN_PFX_BASE64 != '' }}
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CODESIGN_PFX_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found" }
+          & $signtool sign /fd SHA256 /f $pfx /p $env:WINDOWS_CODESIGN_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 target\release\laptop-health-check.exe
+          if ($LASTEXITCODE -ne 0) { throw "sign failed" }
+          Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $stage = "dist/laptop-health-check-$ver-windows-x64-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/laptop-health-check.exe $stage/
+          Copy-Item README.md,LICENSE $stage/
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/laptop-health-check-$ver-windows-x64-portable.zip" -Force
+          Copy-Item target/release/laptop-health-check.exe "dist/laptop-health-check-$ver-windows-x64.exe"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc /DMyAppVersion=$ver /Odist packaging\windows\installer.iss
+
+      - name: Sign installer (optional)
+        if: ${{ env.WINDOWS_CODESIGN_PFX_BASE64 != '' }}
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CODESIGN_PFX_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found" }
+          Get-ChildItem dist\*Setup*.exe -ErrorAction SilentlyContinue | ForEach-Object {
+            & $signtool sign /fd SHA256 /f $pfx /p $env:WINDOWS_CODESIGN_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "sign failed: $($_.Name)" }
+          }
+          Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: |
+            dist/*.zip
+            dist/*Setup*.exe
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-arch, build-windows]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          ls -lah
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Laptop Health Check ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            artifacts/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

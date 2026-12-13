@@ -1,0 +1,9 @@
+/target
+/dist
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.log
+.DS_Store

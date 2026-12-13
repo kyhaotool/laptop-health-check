@@ -1,6 +1,8 @@
 # Laptop Health Check (Tải & Cài đặt)
 
-Repo này chỉ phát hành **file cài/tải về**. Mã nguồn không công khai.
+Mã nguồn mở (**MIT**) nằm ngay trong repo này — thư mục `src/` (Rust + egui). Repo đồng thời phát hành **file cài/tải về** ở mục Releases.
+
+Build từ source: `cargo build --release` (cần Rust; Linux cần thêm libgtk-3-dev, libxcb, libgbm-dev, libdrm-dev).
 
 ## Windows (EXE / Setup)
 - Tải trực tiếp (chạy ngay): https://github.com/kyhaotool/laptop-health-check/releases/latest/download/laptop-health-check-1.0.4-windows-x64.exe
