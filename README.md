@@ -142,9 +142,10 @@ Xóa thư mục này sẽ xóa lịch sử và cài đặt cục bộ; không �
 - **Bộ cài**: tải `LaptopHealthCheck-Setup-<version>-x64.exe` → chạy → tạo shortcut và mục gỡ cài.
 - **npm** (cần Node.js 18+):
   ```powershell
-  npm i -g github:kyhaotool/laptop-health-check
+  npm i -g --allow-git=all github:kyhaotool/laptop-health-check
   laptop-health-check
   ```
+  npm 12 chặn dependency dạng git và script cài đặt theo mặc định. Cờ `--allow-git=all` cho phép tải gói từ GitHub; nếu script bị chặn, lần chạy đầu tiên vẫn tự tải binary. Với npm cũ hơn, có thể bỏ cờ này.
 
 > Bản build chưa ký số thương mại. Windows SmartScreen có thể cảnh báo — chọn **More info → Run anyway** nếu bạn tin nguồn này. Đối chiếu hash với `SHA256SUMS.txt` trong Release.
 

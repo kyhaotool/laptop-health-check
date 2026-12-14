@@ -92,9 +92,11 @@ Data locations:
 - npm (Node.js 18+):
 
   ```powershell
-  npm i -g github:kyhaotool/laptop-health-check
+  npm i -g --allow-git=all github:kyhaotool/laptop-health-check
   laptop-health-check
   ```
+
+  npm 12 blocks git dependencies and install scripts by default. `--allow-git=all` permits the GitHub install; if the postinstall script is blocked, the launcher downloads the binary on first run. On older npm versions the flag can be omitted.
 
 The builds are not commercially code-signed; SmartScreen may warn. Verify `SHA256SUMS.txt` from the release.
 

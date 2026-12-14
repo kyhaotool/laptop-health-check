@@ -13,7 +13,7 @@ function install() {
   if (!fs.existsSync(installer)) {
     console.error('[laptop-health-check] Missing installer. Reinstall with:');
     console.error('  npm uninstall -g laptop-health-check');
-    console.error('  npm i -g github:kyhaotool/laptop-health-check');
+    console.error('  npm i -g --allow-git=all github:kyhaotool/laptop-health-check');
     process.exit(1);
   }
   const r = spawnSync(process.execPath, [installer], { stdio: 'inherit' });

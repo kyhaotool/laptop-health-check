@@ -68,6 +68,7 @@ async function main() {
   if (isWin) {
     const exe = path.join(binDir, 'laptop-health-check.exe');
     fs.copyFileSync(downloadPath, exe);
+    fs.rmSync(downloadPath, { force: true });
   } else {
     // extract tar.gz
     const extractDir = path.join(binDir, 'extract');
@@ -102,6 +103,9 @@ async function main() {
     const dest = path.join(binDir, 'laptop-health-check');
     fs.copyFileSync(found, dest);
     fs.chmodSync(dest, 0o755);
+    // Keep the installed footprint small: only the runnable binary is needed.
+    fs.rmSync(downloadPath, { force: true });
+    fs.rmSync(extractDir, { recursive: true, force: true });
   }
 
   log('Installed successfully.');
