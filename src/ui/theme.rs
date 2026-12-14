@@ -4,8 +4,7 @@
 //! and electric blue (#1D4ED8), with green/amber/red status colors.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Pos2, Rect, Response, Rounding, Sense, Stroke,
-    Vec2,
+    self, Align2, Color32, FontId, Pos2, Rect, Response, Rounding, Sense, Stroke, Vec2,
 };
 
 pub const BG: Color32 = Color32::from_rgb(11, 19, 43);
@@ -246,7 +245,11 @@ pub fn icon_chip(ui: &mut egui::Ui, glyph: &str, color: Color32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, Rounding::same(11.0), a(color, 26));
-    painter.rect_stroke(rect, Rounding::same(11.0), Stroke::new(1.0_f32, a(color, 80)));
+    painter.rect_stroke(
+        rect,
+        Rounding::same(11.0),
+        Stroke::new(1.0_f32, a(color, 80)),
+    );
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -260,10 +263,8 @@ pub fn icon_chip(ui: &mut egui::Ui, glyph: &str, color: Color32) -> Rect {
 /// Sidebar navigation item with a glowing icon, two-line label and active bar.
 pub fn nav_item(ui: &mut egui::Ui, glyph: &str, label: &str, sub: &str, active: bool) -> Response {
     let height = 52.0;
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), height),
-        Sense::click(),
-    );
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
     let painter = ui.painter_at(rect);
 
     if active {
@@ -324,7 +325,11 @@ pub fn logo(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, Rounding::same(13.0), a(CYAN, 24));
-    painter.rect_stroke(rect, Rounding::same(13.0), Stroke::new(1.0_f32, a(CYAN, 90)));
+    painter.rect_stroke(
+        rect,
+        Rounding::same(13.0),
+        Stroke::new(1.0_f32, a(CYAN, 90)),
+    );
     for i in (1..=3).rev() {
         painter.circle_filled(rect.center(), 18.0 + i as f32 * 4.0, a(CYAN, 6));
     }
@@ -446,7 +451,11 @@ pub fn battery_art(ui: &mut egui::Ui, charge: f32, color: Color32, size: Vec2) {
         rect.min + Vec2::new(0.0, 10.0),
         Vec2::new(rect.width() - 16.0, rect.height() - 20.0),
     );
-    painter.rect_stroke(body, Rounding::same(14.0), Stroke::new(2.0_f32, a(color, 160)));
+    painter.rect_stroke(
+        body,
+        Rounding::same(14.0),
+        Stroke::new(2.0_f32, a(color, 160)),
+    );
     let cap = Rect::from_min_size(
         Pos2::new(body.right() + 2.0, body.center().y - 10.0),
         Vec2::new(10.0, 20.0),
@@ -497,4 +506,3 @@ pub fn stat_tile(ui: &mut egui::Ui, label: &str, value: &str, accent: Color32) {
             ui.label(egui::RichText::new(value).size(16.0).strong().color(TEXT));
         });
 }
-

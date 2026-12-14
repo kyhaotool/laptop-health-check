@@ -34,17 +34,22 @@ pub struct AppSettings {
     pub auto_scan_interval_minutes: u64,
     #[serde(default)]
     pub start_minimized: bool,
-    /// Kept across restarts so a remote technician can reconnect with the same
-    /// invite code even if the app is restarted (change it with "Đổi mã").
+    /// Sunshine web-manager credentials. They only live on this machine and
+    /// are used to approve Moonlight pairing requests from the app itself.
     #[serde(default)]
-    pub remote_invite_code: Option<String>,
+    pub sunshine_username: Option<String>,
     #[serde(default)]
-    pub remote_port: Option<u16>,
-    /// Last viewer target, so the user does not have to retype it after a restart.
+    pub sunshine_password: Option<String>,
+    /// Let Sunshine ask the router to open its streaming ports (UPnP).
+    #[serde(default = "default_true")]
+    pub sunshine_upnp: bool,
+    /// Last Moonlight address typed by the technician.
     #[serde(default)]
-    pub last_connect_ip: Option<String>,
-    #[serde(default)]
-    pub last_connect_code: Option<String>,
+    pub last_remote_viewer: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -54,10 +59,10 @@ impl Default for AppSettings {
             auto_scan_enabled: false,
             auto_scan_interval_minutes: 30,
             start_minimized: false,
-            remote_invite_code: None,
-            remote_port: None,
-            last_connect_ip: None,
-            last_connect_code: None,
+            sunshine_username: None,
+            sunshine_password: None,
+            sunshine_upnp: true,
+            last_remote_viewer: None,
         }
     }
 }
@@ -84,7 +89,14 @@ pub fn load_settings() -> AppSettings {
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
     let path = default_settings_path();
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| format!("Lỗi lưu cài đặt: {}", e))
+    std::fs::write(&path, json).map_err(|e| format!("Lỗi lưu cài đặt: {}", e))?;
+    // settings.json may contain the local Sunshine web password.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 pub fn save_runtime_status(status: &RuntimeStatus) -> Result<(), String> {
@@ -166,11 +178,7 @@ pub fn save_scan(report: &ScanReport) -> Result<i64, String> {
         .as_ref()
         .map(|f| f.old_files_count)
         .unwrap_or(0);
-    let error_events_count = report
-        .system
-        .as_ref()
-        .map(|s| s.events.len())
-        .unwrap_or(0);
+    let error_events_count = report.system.as_ref().map(|s| s.events.len()).unwrap_or(0);
     let report_json = serde_json::to_string(report).map_err(|e| e.to_string())?;
 
     conn.execute(

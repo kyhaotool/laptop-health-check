@@ -4,19 +4,19 @@ use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     {
-            let temp = app
-                .last_max_temp_c
-                .or_else(|| app.telemetry.back().and_then(|p| p.max_temp_c));
-            let fan = app.hw_extra.fan_rpm;
-            let level = match temp {
-                Some(t) if t >= 85.0 => HealthLevel::Critical,
-                Some(t) if t >= 75.0 => HealthLevel::Warning,
-                Some(_) => HealthLevel::Good,
-                None => HealthLevel::Unknown,
-            };
-            let accent = HealthCheckApp::health_color(level);
+        let temp = app
+            .last_max_temp_c
+            .or_else(|| app.telemetry.back().and_then(|p| p.max_temp_c));
+        let fan = app.hw_extra.fan_rpm;
+        let level = match temp {
+            Some(t) if t >= 85.0 => HealthLevel::Critical,
+            Some(t) if t >= 75.0 => HealthLevel::Warning,
+            Some(_) => HealthLevel::Good,
+            None => HealthLevel::Unknown,
+        };
+        let accent = HealthCheckApp::health_color(level);
 
-            theme::glass().show(ui, |ui| {
+        theme::glass().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(
                         egui::vec2(220.0, 196.0),
@@ -93,15 +93,15 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 });
             });
 
-            ui.add_space(14.0);
+        ui.add_space(14.0);
 
-            let sensors: Vec<(String, f32)> = app
-                .current_report
-                .as_ref()
-                .map(|r| r.hardware.temperatures_c.clone())
-                .unwrap_or_default();
+        let sensors: Vec<(String, f32)> = app
+            .current_report
+            .as_ref()
+            .map(|r| r.hardware.temperatures_c.clone())
+            .unwrap_or_default();
 
-            ui.columns(2, |cols| {
+        ui.columns(2, |cols| {
                 theme::glass().show(&mut cols[0], |ui| {
                     theme::section_label(ui, "Sensors");
                     ui.label(
@@ -155,22 +155,22 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 });
             });
 
-            ui.add_space(14.0);
-            theme::glass().show(ui, |ui| {
-                theme::section_label(ui, "Thermal Tips");
-                for tip in [
-                    "Đặt máy trên mặt phẳng cứng, tránh chặn khe gió dưới đáy.",
-                    "Không dùng máy trên giường, gối hoặc đệm trong thời gian dài.",
-                    "Vệ sinh quạt và tản nhiệt 6–12 tháng một lần tuỳ môi trường.",
-                    "Dùng đế tản nhiệt nếu thường xuyên chạy tác vụ nặng.",
-                ] {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("✔").size(11.0).color(theme::GREEN));
-                        ui.label(egui::RichText::new(tip).size(12.0).color(theme::MUTED));
-                    });
-                    ui.add_space(4.0);
-                }
-            });
+        ui.add_space(14.0);
+        theme::glass().show(ui, |ui| {
+            theme::section_label(ui, "Thermal Tips");
+            for tip in [
+                "Đặt máy trên mặt phẳng cứng, tránh chặn khe gió dưới đáy.",
+                "Không dùng máy trên giường, gối hoặc đệm trong thời gian dài.",
+                "Vệ sinh quạt và tản nhiệt 6–12 tháng một lần tuỳ môi trường.",
+                "Dùng đế tản nhiệt nếu thường xuyên chạy tác vụ nặng.",
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("✔").size(11.0).color(theme::GREEN));
+                    ui.label(egui::RichText::new(tip).size(12.0).color(theme::MUTED));
+                });
+                ui.add_space(4.0);
+            }
+        });
     }
 }
 

@@ -5,14 +5,14 @@ use eframe::egui;
 
 pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     {
-            let battery = app.hw_extra.battery.clone();
-            match battery {
-                Some(b) => show_battery(ui, &b),
-                None => empty_state(ui),
-            }
+        let battery = app.hw_extra.battery.clone();
+        match battery {
+            Some(b) => show_battery(ui, &b),
+            None => empty_state(ui),
+        }
 
-            ui.add_space(14.0);
-            tips(ui);
+        ui.add_space(14.0);
+        tips(ui);
     }
 }
 
@@ -98,12 +98,7 @@ fn show_battery(ui: &mut egui::Ui, b: &BatteryInfo) {
                 );
             });
             ui.add_space(8.0);
-            theme::progress(
-                ui,
-                b.health_percent.unwrap_or(0.0) / 100.0,
-                accent,
-                8.0,
-            );
+            theme::progress(ui, b.health_percent.unwrap_or(0.0) / 100.0, accent, 8.0);
             ui.add_space(10.0);
             ui.label(
                 egui::RichText::new(match b.health_percent {

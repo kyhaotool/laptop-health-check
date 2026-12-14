@@ -28,32 +28,34 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         if let (Some(a), Some(b)) = (app.history.get(ia), app.history.get(ib)) {
             theme::glass().show(ui, |ui| {
                 ui.strong("So sánh 2 lần quét đã chọn");
-                egui::Grid::new("compare_grid").striped(true).show(ui, |ui| {
-                    ui.strong("Chỉ số");
-                    ui.strong(format!("Lần A (#{} - {})", a.id, a.timestamp));
-                    ui.strong(format!("Lần B (#{} - {})", b.id, b.timestamp));
-                    ui.end_row();
+                egui::Grid::new("compare_grid")
+                    .striped(true)
+                    .show(ui, |ui| {
+                        ui.strong("Chỉ số");
+                        ui.strong(format!("Lần A (#{} - {})", a.id, a.timestamp));
+                        ui.strong(format!("Lần B (#{} - {})", b.id, b.timestamp));
+                        ui.end_row();
 
-                    ui.label("RAM trống (GB)");
-                    ui.label(format!("{:.2} / {:.2}", a.ram_free_gb, a.ram_total_gb));
-                    ui.label(format!("{:.2} / {:.2}", b.ram_free_gb, b.ram_total_gb));
-                    ui.end_row();
+                        ui.label("RAM trống (GB)");
+                        ui.label(format!("{:.2} / {:.2}", a.ram_free_gb, a.ram_total_gb));
+                        ui.label(format!("{:.2} / {:.2}", b.ram_free_gb, b.ram_total_gb));
+                        ui.end_row();
 
-                    ui.label("CPU (%)");
-                    ui.label(format!("{:.1}%", a.cpu_usage));
-                    ui.label(format!("{:.1}%", b.cpu_usage));
-                    ui.end_row();
+                        ui.label("CPU (%)");
+                        ui.label(format!("{:.1}%", a.cpu_usage));
+                        ui.label(format!("{:.1}%", b.cpu_usage));
+                        ui.end_row();
 
-                    ui.label("Số tệp đạt ngưỡng");
-                    ui.label(format!("{}", a.matching_files_count));
-                    ui.label(format!("{}", b.matching_files_count));
-                    ui.end_row();
+                        ui.label("Số tệp đạt ngưỡng");
+                        ui.label(format!("{}", a.matching_files_count));
+                        ui.label(format!("{}", b.matching_files_count));
+                        ui.end_row();
 
-                    ui.label("Sự kiện lỗi");
-                    ui.label(format!("{}", a.error_events_count));
-                    ui.label(format!("{}", b.error_events_count));
-                    ui.end_row();
-                });
+                        ui.label("Sự kiện lỗi");
+                        ui.label(format!("{}", a.error_events_count));
+                        ui.label(format!("{}", b.error_events_count));
+                        ui.end_row();
+                    });
             });
             ui.add_space(8.0);
         }
@@ -79,13 +81,22 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     ui.label(&rec.timestamp);
                     ui.label(&rec.hostname);
                     ui.label(format!("{:.2} GB", rec.ram_free_gb));
-                    ui.label(format!("{} ({} cũ)", rec.matching_files_count, rec.old_files_count));
+                    ui.label(format!(
+                        "{} ({} cũ)",
+                        rec.matching_files_count, rec.old_files_count
+                    ));
                     ui.label(format!("{}", rec.error_events_count));
                     ui.horizontal(|ui| {
-                        if ui.selectable_label(app.compare_a == Some(idx), "A").clicked() {
+                        if ui
+                            .selectable_label(app.compare_a == Some(idx), "A")
+                            .clicked()
+                        {
                             app.compare_a = Some(idx);
                         }
-                        if ui.selectable_label(app.compare_b == Some(idx), "B").clicked() {
+                        if ui
+                            .selectable_label(app.compare_b == Some(idx), "B")
+                            .clicked()
+                        {
                             app.compare_b = Some(idx);
                         }
                         if ui.button("Xóa").clicked() {

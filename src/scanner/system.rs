@@ -49,7 +49,8 @@ fn collect_windows_system_health(
                 let text = String::from_utf8_lossy(&out.stdout).to_string();
                 let lower = text.to_lowercase();
                 if lower.contains("found no problems") || out.status.success() {
-                    chkdsk_summary = "Không phát hiện lỗi hệ thống tệp (chkdsk /scan OK)".to_string();
+                    chkdsk_summary =
+                        "Không phát hiện lỗi hệ thống tệp (chkdsk /scan OK)".to_string();
                     chkdsk_level = HealthLevel::Good;
                 } else {
                     chkdsk_summary = text.lines().take(5).collect::<Vec<_>>().join(" | ");
@@ -111,7 +112,10 @@ fn collect_windows_system_health(
     let mut events = Vec::new();
     events.extend(read_win_events("System", log));
     events.extend(read_win_events("Application", log));
-    log(&format!("[Event Viewer] Đã đọc {} sự kiện lỗi/cảnh báo.", events.len()));
+    log(&format!(
+        "[Event Viewer] Đã đọc {} sự kiện lỗi/cảnh báo.",
+        events.len()
+    ));
 
     SystemHealthResult {
         chkdsk_summary,
@@ -147,10 +151,18 @@ fn read_win_events(log_name: &str, _log: &mut dyn FnMut(&str)) -> Vec<EventLogEn
             };
             if let Ok(items) = parsed {
                 for item in items {
-                    let level = item["LevelDisplayName"].as_str().unwrap_or("Error").to_string();
-                    let provider = item["ProviderName"].as_str().unwrap_or("Unknown").to_string();
+                    let level = item["LevelDisplayName"]
+                        .as_str()
+                        .unwrap_or("Error")
+                        .to_string();
+                    let provider = item["ProviderName"]
+                        .as_str()
+                        .unwrap_or("Unknown")
+                        .to_string();
                     let msg = item["Message"].as_str().unwrap_or("").to_string();
-                    let severity = if level.to_lowercase().contains("error") || level.to_lowercase().contains("critical") {
+                    let severity = if level.to_lowercase().contains("error")
+                        || level.to_lowercase().contains("critical")
+                    {
                         HealthLevel::Critical
                     } else {
                         HealthLevel::Warning
@@ -195,7 +207,11 @@ fn collect_linux_system_health(
                 }
                 let parts: Vec<&str> = line.splitn(4, ' ').collect();
                 let (time_created, provider, msg) = if parts.len() >= 4 {
-                    (parts[0].to_string(), parts[2].trim_end_matches(':').to_string(), parts[3].to_string())
+                    (
+                        parts[0].to_string(),
+                        parts[2].trim_end_matches(':').to_string(),
+                        parts[3].to_string(),
+                    )
                 } else {
                     ("".to_string(), "journald".to_string(), line.to_string())
                 };
@@ -214,7 +230,10 @@ fn collect_linux_system_health(
         }
     }
 
-    log(&format!("[System] Đã đọc {} dòng lỗi từ journalctl.", events.len()));
+    log(&format!(
+        "[System] Đã đọc {} dòng lỗi từ journalctl.",
+        events.len()
+    ));
 
     SystemHealthResult {
         chkdsk_summary: "Chỉ áp dụng trên Windows (NTFS/chkdsk)".to_string(),
@@ -230,18 +249,35 @@ fn collect_linux_system_health(
 
 pub fn infer_event_hint(provider: &str, message: &str) -> String {
     let combined = format!("{} {}", provider, message).to_lowercase();
-    if combined.contains("disk") || combined.contains("ntfs") || combined.contains("nvme") || combined.contains("io error") {
+    if combined.contains("disk")
+        || combined.contains("ntfs")
+        || combined.contains("nvme")
+        || combined.contains("io error")
+    {
         "Có dấu hiệu lỗi đọc/ghi ổ cứng hoặc bad sector. Nên sao lưu dữ liệu quan trọng và kiểm tra SMART.".to_string()
     } else if combined.contains("kernel-power") || combined.contains("unexpectedly") {
         "Máy bị tắt nguồn đột ngột hoặc sập nguồn (có thể do pin/nguồn hoặc quá nhiệt).".to_string()
-    } else if combined.contains("display") || combined.contains("gpu") || combined.contains("nvidia") || combined.contains("amd") {
-        "Liên quan đến driver đồ họa (GPU). Nên cập nhật hoặc cài lại driver card màn hình.".to_string()
+    } else if combined.contains("display")
+        || combined.contains("gpu")
+        || combined.contains("nvidia")
+        || combined.contains("amd")
+    {
+        "Liên quan đến driver đồ họa (GPU). Nên cập nhật hoặc cài lại driver card màn hình."
+            .to_string()
     } else if combined.contains("distributedcom") || combined.contains("dcom") {
         "Lỗi phân quyền DCOM phổ biến trên Windows, thường không gây hại nghiêm trọng.".to_string()
-    } else if combined.contains("network") || combined.contains("wifi") || combined.contains("wlan") || combined.contains("dns") {
+    } else if combined.contains("network")
+        || combined.contains("wifi")
+        || combined.contains("wlan")
+        || combined.contains("dns")
+    {
         "Sự cố kết nối mạng hoặc driver Wi-Fi/LAN.".to_string()
-    } else if combined.contains("hang") || combined.contains("crash") || combined.contains("faulting") {
-        "Ứng dụng bị treo hoặc văng đột ngột; kiểm tra cập nhật phần mềm hoặc xung đột thư viện.".to_string()
+    } else if combined.contains("hang")
+        || combined.contains("crash")
+        || combined.contains("faulting")
+    {
+        "Ứng dụng bị treo hoặc văng đột ngột; kiểm tra cập nhật phần mềm hoặc xung đột thư viện."
+            .to_string()
     } else {
         "Lỗi hệ thống/ứng dụng thông thường; theo dõi nếu lặp lại nhiều lần.".to_string()
     }

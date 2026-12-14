@@ -41,7 +41,8 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 pub fn check_update() -> Result<Option<UpdateInfo>, String> {
     let api = format!("https://api.github.com/repos/{}/releases/latest", REPO);
     let body = fetch_url(&api)?;
-    let rel: GithubRelease = serde_json::from_str(&body).map_err(|e| format!("Lỗi đọc phản hồi update: {}", e))?;
+    let rel: GithubRelease =
+        serde_json::from_str(&body).map_err(|e| format!("Lỗi đọc phản hồi update: {}", e))?;
     let latest = rel.tag_name.trim().to_string();
     if !is_newer(&latest, CURRENT_VERSION) {
         return Ok(None);
@@ -97,7 +98,12 @@ fn fetch_url(url: &str) -> Result<String, String> {
     #[cfg(not(target_os = "windows"))]
     {
         let out = std::process::Command::new("curl")
-            .args(["-fsSL", "-H", "User-Agent: laptop-health-check-updater", url])
+            .args([
+                "-fsSL",
+                "-H",
+                "User-Agent: laptop-health-check-updater",
+                url,
+            ])
             .output()
             .map_err(|e| format!("Không chạy được curl để kiểm tra update: {}", e))?;
         if !out.status.success() {
@@ -155,7 +161,14 @@ pub fn download_file(url: &str, dest: &std::path::Path) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
     {
         let out = std::process::Command::new("curl")
-            .args(["-fL", "-H", "User-Agent: laptop-health-check-updater", "-o", &dest.to_string_lossy(), url])
+            .args([
+                "-fL",
+                "-H",
+                "User-Agent: laptop-health-check-updater",
+                "-o",
+                &dest.to_string_lossy(),
+                url,
+            ])
             .output()
             .map_err(|e| format!("Không tải được bản cập nhật: {}", e))?;
         if !out.status.success() {
@@ -166,7 +179,10 @@ pub fn download_file(url: &str, dest: &std::path::Path) -> Result<(), String> {
 }
 
 pub fn download_and_apply_update(info: &UpdateInfo) -> Result<(), String> {
-    let url = info.download_url.clone().ok_or_else(|| "Không tìm thấy file tải phù hợp cho hệ máy.".to_string())?;
+    let url = info
+        .download_url
+        .clone()
+        .ok_or_else(|| "Không tìm thấy file tải phù hợp cho hệ máy.".to_string())?;
     let name = url.rsplit('/').next().unwrap_or("update.bin");
     let dest = std::env::temp_dir().join(name);
     download_file(&url, &dest)?;
@@ -177,10 +193,17 @@ pub fn download_and_apply_update(info: &UpdateInfo) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(&out_dir);
         std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
         let status = std::process::Command::new("tar")
-            .args(["-xzf", &dest.to_string_lossy(), "-C", &out_dir.to_string_lossy()])
+            .args([
+                "-xzf",
+                &dest.to_string_lossy(),
+                "-C",
+                &out_dir.to_string_lossy(),
+            ])
             .status()
             .map_err(|e| format!("Không giải nén bản cập nhật: {}", e))?;
-        if !status.success() { return Err("Giải nén bản cập nhật thất bại.".to_string()); }
+        if !status.success() {
+            return Err("Giải nén bản cập nhật thất bại.".to_string());
+        }
         // find binary
         let mut found = None;
         let mut stack = vec![out_dir.clone()];
@@ -188,11 +211,18 @@ pub fn download_and_apply_update(info: &UpdateInfo) -> Result<(), String> {
             if let Ok(entries) = std::fs::read_dir(d) {
                 for e in entries.flatten() {
                     let p = e.path();
-                    if p.is_dir() { stack.push(p); }
-                    else if p.file_name().and_then(|s| s.to_str()) == Some("laptop-health-check") { found = Some(p); break; }
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if p.file_name().and_then(|s| s.to_str()) == Some("laptop-health-check")
+                    {
+                        found = Some(p);
+                        break;
+                    }
                 }
             }
-            if found.is_some() { break; }
+            if found.is_some() {
+                break;
+            }
         }
         found.ok_or_else(|| "Không tìm thấy binary trong gói cập nhật.".to_string())?
     } else {
@@ -203,7 +233,8 @@ pub fn download_and_apply_update(info: &UpdateInfo) -> Result<(), String> {
 }
 
 pub fn apply_update(downloaded: &std::path::Path) -> Result<(), String> {
-    let current = std::env::current_exe().map_err(|e| format!("Không xác định được file hiện tại: {}", e))?;
+    let current =
+        std::env::current_exe().map_err(|e| format!("Không xác định được file hiện tại: {}", e))?;
     let pid = std::process::id();
 
     #[cfg(target_os = "windows")]
@@ -223,7 +254,13 @@ pub fn apply_update(downloaded: &std::path::Path) -> Result<(), String> {
         );
         std::fs::write(&script_path, script).map_err(|e| e.to_string())?;
         std::process::Command::new("cmd")
-            .args(["/C", "start", "", "/min", script_path.to_str().unwrap_or("")])
+            .args([
+                "/C",
+                "start",
+                "",
+                "/min",
+                script_path.to_str().unwrap_or(""),
+            ])
             .spawn()
             .map_err(|e| format!("Không chạy updater: {}", e))?;
         std::process::exit(0);
@@ -244,7 +281,10 @@ pub fn apply_update(downloaded: &std::path::Path) -> Result<(), String> {
             script = script_path.display()
         );
         std::fs::write(&script_path, script).map_err(|e| e.to_string())?;
-        std::process::Command::new("bash").arg(&script_path).spawn().map_err(|e| format!("Không chạy updater: {}", e))?;
+        std::process::Command::new("bash")
+            .arg(&script_path)
+            .spawn()
+            .map_err(|e| format!("Không chạy updater: {}", e))?;
         std::process::exit(0);
     }
 }

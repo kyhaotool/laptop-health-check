@@ -148,7 +148,11 @@ fn draw_telemetry_chart(ui: &mut egui::Ui, points: &VecDeque<TelemetryPoint>) {
     let (rect, _resp) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
     let painter = ui.painter_at(rect);
 
-    painter.rect_filled(rect, 4.0, egui::Color32::from_rgba_unmultiplied(15, 23, 42, 40));
+    painter.rect_filled(
+        rect,
+        4.0,
+        egui::Color32::from_rgba_unmultiplied(15, 23, 42, 40),
+    );
     painter.rect_stroke(rect, 4.0, egui::Stroke::new(1.0_f32, egui::Color32::GRAY));
 
     // Horizontal grid lines (25%, 50%, 75%)

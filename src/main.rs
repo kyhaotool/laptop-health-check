@@ -3,10 +3,10 @@
 mod hw_extra;
 mod i18n;
 mod models;
-mod remote;
 mod report;
 mod scanner;
 mod storage;
+mod sunshine;
 mod ui;
 mod updater;
 
@@ -36,10 +36,9 @@ fn configure_fonts(ctx: &egui::Context) {
 
     for path in candidates {
         if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(
-                "system_vi".to_owned(),
-                egui::FontData::from_owned(bytes),
-            );
+            fonts
+                .font_data
+                .insert("system_vi".to_owned(), egui::FontData::from_owned(bytes));
             fonts
                 .families
                 .entry(egui::FontFamily::Proportional)

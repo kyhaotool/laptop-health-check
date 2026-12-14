@@ -15,20 +15,18 @@ use crate::models::{
     DiskInfo, HealthLevel, HistoryRecord, Language, ScanReport, TelemetryPoint,
     MAX_FILE_THRESHOLD_BYTES, MIN_FILE_THRESHOLD_BYTES,
 };
-use crate::remote::{self, RemoteEvent, RemoteSessionHandle, DEFAULT_REMOTE_PORT};
 use crate::report;
 use crate::scanner::{self, admin, files as file_scanner, ScanMessage, ScanRequest};
 use crate::storage::{self, AppSettings, RuntimeStatus};
+use crate::sunshine::{self, MoonlightStatus, Pairing, SunshineStatus, TailscaleStatus};
 use crate::updater::{self, UpdateInfo};
 use chrono::{Duration as ChronoDuration, Local};
 use eframe::egui;
 use std::collections::{HashSet, VecDeque};
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sysinfo::{Components, Disks, System};
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -119,6 +117,7 @@ pub struct HealthCheckApp {
 
     // General toast
     pub status_toast: Option<String>,
+    pub status_toast_at: Option<Instant>,
     /// Every toast that was shown, persisted so it can be reviewed later.
     pub notifications: Vec<crate::models::NotificationEntry>,
     pub notifications_unread: usize,
@@ -139,32 +138,32 @@ pub struct HealthCheckApp {
     pub update_available: Option<UpdateInfo>,
     pub update_status: Option<String>,
 
-    // Wi-Fi Remote Support (UltraViewer-style View Only)
+    // Remote support managed through Sunshine + Moonlight.
     pub local_ip: String,
-    pub remote_port: u16,
-    pub host_invite_code: String,
-    pub share_screen_enabled: bool,
-    pub share_screen_atomic: Arc<AtomicBool>,
-    pub allow_remote_control: bool,
-    pub allow_remote_control_atomic: Arc<AtomicBool>,
-    pub connect_ip: String,
-    pub connect_port: u16,
-    pub connect_invite_code: String,
-    pub remote_handle: Option<RemoteSessionHandle>,
-    pub remote_is_host: bool,
-    pub remote_peer: Option<String>,
-    pub remote_status: String,
-    pub remote_screen_tex: Option<egui::TextureHandle>,
-    pub remote_last_frame: Option<(usize, usize, Vec<u8>)>,
-    pub remote_last_frame_at: Option<Instant>,
-    pub remote_host_state: Option<crate::remote::HostState>,
-    pub remote_received_report: Option<ScanReport>,
-    pub remote_chat_log: Vec<String>,
-    pub remote_chat_input: String,
-    pub pending_file_offer: Option<crate::remote::FileOffer>,
-    pub outgoing_file_path: Option<String>,
-    pub screen_recording_path: Option<String>,
-    pub screen_recording_child: Option<std::process::Child>,
+    pub sunshine_status: SunshineStatus,
+    pub sunshine_status_at: Instant,
+    pub sunshine_child: Option<std::process::Child>,
+    pub sunshine_install_rx: Option<Receiver<Result<sunshine::InstallResult, String>>>,
+    pub sunshine_install_status: Option<String>,
+    pub sunshine_upnp: bool,
+    pub sunshine_user: String,
+    pub sunshine_pass: String,
+    pub show_sunshine_password: bool,
+    pub sunshine_pin: String,
+    pub sunshine_pairings: Vec<Pairing>,
+    pub sunshine_pairing_status: String,
+    pub sunshine_pairing_rx: Option<Receiver<Result<Vec<Pairing>, String>>>,
+    pub sunshine_pair_submit_rx: Option<Receiver<Result<bool, String>>>,
+    pub sunshine_public_ip: Option<String>,
+    pub sunshine_public_ip_rx: Option<Receiver<Result<String, String>>>,
+    pub sunshine_public_ip_at: Instant,
+    pub moonlight_status: MoonlightStatus,
+    pub moonlight_install_rx: Option<Receiver<Result<(), String>>>,
+    pub moonlight_install_status: Option<String>,
+    pub viewer_addr: String,
+    pub tailscale_status: TailscaleStatus,
+    pub tailscale_install_rx: Option<Receiver<Result<(), String>>>,
+    pub tailscale_install_status: Option<String>,
 }
 
 impl Default for HealthCheckApp {
@@ -174,13 +173,6 @@ impl Default for HealthCheckApp {
         let settings = storage::load_settings();
         let mut tel_sys = System::new_all();
         tel_sys.refresh_all();
-
-        let saved_remote_port = settings.remote_port.unwrap_or(DEFAULT_REMOTE_PORT);
-        let saved_invite_code = settings
-            .remote_invite_code
-            .clone()
-            .filter(|c| c.len() == 8)
-            .unwrap_or_else(remote::generate_invite_code);
 
         let scan_root = file_scanner::default_scan_root();
 
@@ -199,7 +191,11 @@ impl Default for HealthCheckApp {
             live_logs: vec![format!(
                 "[{}] Ứng dụng sẵn sàng. Chế độ chạy ngầm: {}.",
                 Local::now().format("%H:%M:%S"),
-                if settings.background_mode_enabled { "BẬT" } else { "TẮT" }
+                if settings.background_mode_enabled {
+                    "BẬT"
+                } else {
+                    "TẮT"
+                }
             )],
             show_live_log_panel: false,
 
@@ -240,6 +236,7 @@ impl Default for HealthCheckApp {
             compare_b: None,
 
             status_toast: None,
+            status_toast_at: None,
             notifications: storage::load_notifications(),
             notifications_unread: 0,
             show_notifications_panel: false,
@@ -257,31 +254,31 @@ impl Default for HealthCheckApp {
             update_available: None,
             update_status: None,
 
-            local_ip: remote::detect_local_ip(),
-            remote_port: saved_remote_port,
-            host_invite_code: saved_invite_code,
-            share_screen_enabled: true,
-            share_screen_atomic: Arc::new(AtomicBool::new(true)),
-            allow_remote_control: false,
-            allow_remote_control_atomic: Arc::new(AtomicBool::new(false)),
-            connect_ip: settings.last_connect_ip.clone().unwrap_or_default(),
-            connect_port: saved_remote_port,
-            connect_invite_code: settings.last_connect_code.clone().unwrap_or_default(),
-            remote_handle: None,
-            remote_is_host: false,
-            remote_peer: None,
-            remote_status: String::new(),
-            remote_screen_tex: None,
-            remote_last_frame: None,
-            remote_last_frame_at: None,
-            remote_host_state: None,
-            remote_received_report: None,
-            remote_chat_log: Vec::new(),
-            remote_chat_input: String::new(),
-            pending_file_offer: None,
-            outgoing_file_path: None,
-            screen_recording_path: None,
-            screen_recording_child: None,
+            local_ip: sunshine::detect_local_ip(),
+            sunshine_status: SunshineStatus::default(),
+            sunshine_status_at: Instant::now() - Duration::from_secs(30),
+            sunshine_child: None,
+            sunshine_install_rx: None,
+            sunshine_install_status: None,
+            sunshine_upnp: settings.sunshine_upnp,
+            sunshine_user: settings.sunshine_username.clone().unwrap_or_default(),
+            sunshine_pass: settings.sunshine_password.clone().unwrap_or_default(),
+            show_sunshine_password: false,
+            sunshine_pin: String::new(),
+            sunshine_pairings: Vec::new(),
+            sunshine_pairing_status: String::new(),
+            sunshine_pairing_rx: None,
+            sunshine_pair_submit_rx: None,
+            sunshine_public_ip: None,
+            sunshine_public_ip_rx: None,
+            sunshine_public_ip_at: Instant::now() - Duration::from_secs(600),
+            moonlight_status: MoonlightStatus::default(),
+            moonlight_install_rx: None,
+            moonlight_install_status: None,
+            viewer_addr: settings.last_remote_viewer.clone().unwrap_or_default(),
+            tailscale_status: TailscaleStatus::default(),
+            tailscale_install_rx: None,
+            tailscale_install_status: None,
         };
         app.sync_auto_scan_schedule();
         app.persist_runtime_status();
@@ -294,6 +291,7 @@ impl HealthCheckApp {
     pub fn notify(&mut self, message: impl Into<String>) {
         let message = message.into();
         self.status_toast = Some(message.clone());
+        self.status_toast_at = Some(Instant::now());
         self.notifications.push(crate::models::NotificationEntry {
             timestamp: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
             message,
@@ -411,17 +409,21 @@ impl HealthCheckApp {
             auto_scan_enabled: self.auto_scan_enabled,
             auto_scan_interval_minutes: self.auto_scan_interval_minutes.clamp(1, 1440),
             start_minimized: self.start_minimized,
-            remote_invite_code: Some(self.host_invite_code.clone()),
-            remote_port: Some(self.remote_port),
-            last_connect_ip: if self.connect_ip.trim().is_empty() {
+            sunshine_username: if self.sunshine_user.trim().is_empty() {
                 None
             } else {
-                Some(self.connect_ip.trim().to_string())
+                Some(self.sunshine_user.trim().to_string())
             },
-            last_connect_code: if self.connect_invite_code.trim().is_empty() {
+            sunshine_password: if self.sunshine_pass.is_empty() {
                 None
             } else {
-                Some(self.connect_invite_code.trim().to_string())
+                Some(self.sunshine_pass.clone())
+            },
+            sunshine_upnp: self.sunshine_upnp,
+            last_remote_viewer: if self.viewer_addr.trim().is_empty() {
+                None
+            } else {
+                Some(self.viewer_addr.trim().to_string())
             },
         };
         match storage::save_settings(&s) {
@@ -440,7 +442,8 @@ impl HealthCheckApp {
             let mins = self.auto_scan_interval_minutes.clamp(1, 1440);
             self.auto_scan_interval_minutes = mins;
             if self.next_auto_scan_at.is_none() {
-                self.next_auto_scan_at = Some(Instant::now() + std::time::Duration::from_secs(mins * 60));
+                self.next_auto_scan_at =
+                    Some(Instant::now() + std::time::Duration::from_secs(mins * 60));
             }
         } else {
             self.next_auto_scan_at = None;
@@ -450,7 +453,11 @@ impl HealthCheckApp {
     pub fn persist_runtime_status(&self) {
         let next = self.next_auto_scan_at.map(|t| {
             let now = Instant::now();
-            let secs = if t > now { (t - now).as_secs() as i64 } else { 0 };
+            let secs = if t > now {
+                (t - now).as_secs() as i64
+            } else {
+                0
+            };
             (Local::now() + ChronoDuration::seconds(secs))
                 .format("%Y-%m-%d %H:%M:%S")
                 .to_string()
@@ -486,7 +493,8 @@ impl HealthCheckApp {
             self.trigger_full_scan();
             self.last_auto_scan_at = Some(Instant::now());
             let mins = self.auto_scan_interval_minutes.clamp(1, 1440);
-            self.next_auto_scan_at = Some(Instant::now() + std::time::Duration::from_secs(mins * 60));
+            self.next_auto_scan_at =
+                Some(Instant::now() + std::time::Duration::from_secs(mins * 60));
             self.persist_runtime_status();
         }
     }
@@ -516,6 +524,7 @@ impl HealthCheckApp {
         self.selected_files.clear();
         self.delete_feedback = None;
         self.status_toast = None;
+        self.status_toast_at = None;
 
         let req = ScanRequest {
             root_path: self.scan_root.clone(),
@@ -578,7 +587,8 @@ impl HealthCheckApp {
                         self.progress = 1.0;
                         self.progress_label = "Hoàn tất!".to_string();
                         pending_toast = Some(format!("Quét hoàn tất lúc {}{}", ts, saved_msg));
-                        self.live_logs.push(format!("[{}] Quét hoàn tất{}", ts, saved_msg));
+                        self.live_logs
+                            .push(format!("[{}] Quét hoàn tất{}", ts, saved_msg));
                         self.persist_runtime_status();
                         finished = true;
                     }
@@ -593,185 +603,398 @@ impl HealthCheckApp {
         }
     }
 
-    pub fn capture_screen_and_offer(&mut self) {
-        let path = std::env::temp_dir().join(format!("screen_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S")));
-        let ok = if cfg!(target_os = "windows") {
-            std::process::Command::new("powershell").args(["-NoProfile","-Command",
-                &format!("Add-Type -AssemblyName System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $bmp.Save('{}')", path.display())
-            ]).status().map(|s|s.success()).unwrap_or(false)
-        } else {
-            std::process::Command::new("bash").args(["-lc", &format!("grim '{}' || gnome-screenshot -f '{}' || import -window root '{}'", path.display(), path.display(), path.display())]).status().map(|s|s.success()).unwrap_or(false)
-        };
-        if !ok || !path.exists() {
-            self.notify("Không chụp được màn hình (cần grim/gnome-screenshot/ImageMagick).".to_string());
-            return;
-        }
-        self.offer_file(path.to_string_lossy().to_string());
-    }
+    // ---- Remote support: Sunshine host + Moonlight client ----
 
-    pub fn capture_camera_and_offer(&mut self) {
-        let path = std::env::temp_dir().join(format!("camera_{}.jpg", chrono::Local::now().format("%Y%m%d_%H%M%S")));
-        let ok = if cfg!(target_os = "windows") {
-            std::process::Command::new("ffmpeg").args(["-y","-f","dshow","-i","video=Integrated Camera","-frames:v","1", path.to_str().unwrap_or("camera.jpg")]).status().map(|s|s.success()).unwrap_or(false)
-        } else {
-            std::process::Command::new("ffmpeg").args(["-y","-f","v4l2","-i","/dev/video0","-frames:v","1", path.to_str().unwrap_or("camera.jpg")]).status().map(|s|s.success()).unwrap_or(false)
-        };
-        if !ok || !path.exists() {
-            self.notify("Không chụp được camera (cần ffmpeg và camera).".to_string());
-            return;
-        }
-        self.offer_file(path.to_string_lossy().to_string());
-    }
-
-    pub fn toggle_screen_recording(&mut self) {
-        if let Some(mut child) = self.screen_recording_child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-            let p = self.screen_recording_path.take();
-            if let Some(path) = p {
-                self.notify(format!("Đã dừng quay: {}", path));
-                self.offer_file(path);
+    /// Refresh cached Sunshine/Moonlight/Tailscale state. `full` also asks the
+    /// Sunshine binary for its version (a subprocess), so periodic polling
+    /// uses `false` and only user actions use `true`.
+    pub fn refresh_remote_support(&mut self, full: bool) {
+        let mut child_running = false;
+        if let Some(child) = self.sunshine_child.as_mut() {
+            match child.try_wait() {
+                Ok(Some(_)) => {
+                    self.sunshine_child = None;
+                }
+                Ok(None) => child_running = true,
+                Err(_) => {}
             }
+        }
+        let old_version = self.sunshine_status.version.clone();
+        self.sunshine_status = sunshine::detect(full);
+        if self.sunshine_status.version.is_none() {
+            self.sunshine_status.version = old_version;
+        }
+        if child_running {
+            self.sunshine_status.running = true;
+        }
+        self.sunshine_status_at = Instant::now();
+        self.moonlight_status = sunshine::detect_moonlight();
+        self.tailscale_status = sunshine::detect_tailscale();
+        self.local_ip = sunshine::detect_local_ip();
+    }
+
+    fn ensure_sunshine_credentials(&mut self, force: bool) {
+        if !force && !self.sunshine_user.trim().is_empty() && !self.sunshine_pass.is_empty() {
             return;
         }
-        let path = std::env::temp_dir().join(format!("record_{}.mp4", chrono::Local::now().format("%Y%m%d_%H%M%S")));
-        let child = if cfg!(target_os = "windows") {
-            std::process::Command::new("ffmpeg").args(["-y","-f","gdigrab","-framerate","10","-i","desktop", path.to_str().unwrap_or("record.mp4")]).spawn()
-        } else {
-            std::process::Command::new("ffmpeg").args(["-y","-f","x11grab","-framerate","10","-i", &std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into()), path.to_str().unwrap_or("record.mp4")]).spawn()
-        };
-        match child {
-            Ok(c) => {
-                self.screen_recording_path = Some(path.to_string_lossy().to_string());
-                self.screen_recording_child = Some(c);
-                self.notify("Đang quay màn hình... bấm lại để dừng và gửi.".to_string());
+        if !force && sunshine::has_user_credentials(&self.sunshine_status) {
+            // Sunshine already has a web account that this app does not know.
+            // Never overwrite it silently.
+            return;
+        }
+        let user = "laptop-health-check".to_string();
+        let pass = sunshine::make_password(20);
+        match sunshine::set_credentials(&self.sunshine_status, &user, &pass) {
+            Ok(_) => {
+                self.sunshine_user = user;
+                self.sunshine_pass = pass;
+                self.save_settings();
+                self.notify(
+                    "Đã tạo tài khoản quản trị Sunshine riêng cho app (lưu trên máy này)."
+                        .to_string(),
+                );
             }
-            Err(e) => { self.notify(format!("Không quay được (cần ffmpeg): {}", e)); }
+            Err(err) => {
+                self.sunshine_install_status = Some(err.clone());
+                self.notify(err);
+            }
         }
     }
 
-    fn offer_file(&mut self, path: String) {
-        let Some(h) = &self.remote_handle else {
-            self.notify("Chưa có phiên kết nối để gửi file.".to_string());
+    pub fn install_sunshine(&mut self) {
+        if self.sunshine_install_rx.is_some() {
             return;
-        };
-        let meta = match std::fs::metadata(&path) {
-            Ok(m) => m,
-            Err(e) => { self.notify(format!("Không đọc được file: {}", e)); return; }
-        };
-        let name = std::path::Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or("file.bin").to_string();
-        let id = format!("{:x}", chrono::Local::now().timestamp_nanos_opt().unwrap_or(0));
-        let offer = crate::remote::FileOffer { id, name: name.clone(), size: meta.len() };
-        self.outgoing_file_path = Some(path.clone());
-        let _ = h.tx.send(crate::remote::OutgoingMsg::FileOffer(offer));
-        self.notify(format!("Đã gửi yêu cầu gửi file '{}' (chờ đối tác chấp nhận).", name));
-    }
-
-    pub fn stop_remote_session(&mut self) {
-        if let Some(h) = self.remote_handle.take() {
-            h.stop();
         }
-        self.remote_peer = None;
-        self.remote_screen_tex = None;
-        self.remote_last_frame = None;
-        self.remote_last_frame_at = None;
-        self.remote_host_state = None;
-        self.remote_status = "Phiên hỗ trợ Wi-Fi đã ngắt.".to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.sunshine_install_rx = Some(rx);
+        self.sunshine_install_status =
+            Some("Đang tải Sunshine (~42 MB) từ GitHub chính thức...".to_string());
+        std::thread::spawn(move || {
+            let _ = tx.send(sunshine::install_blocking());
+        });
     }
 
-    fn poll_remote_events(&mut self, ctx: &egui::Context) {
-        let mut should_clear = false;
-        let mut pending_toast: Option<String> = None;
-        let is_host = self.remote_is_host;
-        if let Some(h) = &self.remote_handle {
-            while let Ok(ev) = h.rx.try_recv() {
-                match ev {
-                    RemoteEvent::Status(s) => self.remote_status = s,
-                    RemoteEvent::PeerConnected(peer) => {
-                        self.remote_peer = Some(peer.clone());
-                        self.remote_status = format!("Đã kết nối: {}", peer);
-                        // New session: do not show a frame from a previous connection.
-                        self.remote_screen_tex = None;
-                        self.remote_last_frame = None;
-                        self.remote_last_frame_at = None;
-                        self.remote_host_state = None;
-                    }
-                    RemoteEvent::PeerDisconnected => {
-                        self.remote_peer = None;
-                        if is_host {
-                            self.remote_status =
-                                "Đối tác đã ngắt kết nối. Đang chờ kết nối mới...".to_string();
-                        } else {
-                            // The viewer thread exits after a disconnect: release the
-                            // handle so the "Kết nối" button comes back.
-                            self.remote_status = format!(
-                                "Mất kết nối tới {}. Bấm 'Kết nối qua Wi-Fi' để thử lại.",
-                                self.connect_ip
-                            );
-                            should_clear = true;
-                        }
-                    }
-                    RemoteEvent::FrameReceived { width, height, rgba } => {
-                        let color_img = egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba);
-                        self.remote_screen_tex = Some(ctx.load_texture(
-                            "remote_screen",
-                            color_img,
-                            egui::TextureOptions::LINEAR,
-                        ));
-                        self.remote_last_frame = Some((width, height, rgba));
-                        self.remote_last_frame_at = Some(Instant::now());
-                    }
-                    RemoteEvent::HostState(state) => {
-                        self.remote_host_state = Some(state);
-                    }
-                    RemoteEvent::ReportReceived(rep) => {
-                        self.remote_received_report = Some(*rep);
-                    }
-                    RemoteEvent::ChatReceived(msg) => {
-                        self.remote_chat_log.push(format!("Đối tác: {}", msg));
-                    }
-                    RemoteEvent::FileOfferReceived(offer) => {
-                        self.remote_chat_log.push(format!("Đối tác muốn gửi file: {} ({} bytes)", offer.name, offer.size));
-                        self.pending_file_offer = Some(offer);
-                    }
-                    RemoteEvent::FileAccepted(id) => {
-                        self.remote_chat_log.push(format!("Đối tác đã chấp nhận nhận file ({})", id));
-                        // send file if pending
-                        if let (Some(path), Some(h)) = (self.outgoing_file_path.clone(), &self.remote_handle) {
-                            let tx = h.tx.clone();
-                            let idc = id.clone();
-                            std::thread::spawn(move || {
-                                if let Ok(data) = std::fs::read(&path) {
-                                    for chunk in data.chunks(48 * 1024) {
-                                        let _ = tx.send(crate::remote::OutgoingMsg::FileChunk { id: idc.clone(), data: chunk.to_vec() });
-                                    }
-                                    let _ = tx.send(crate::remote::OutgoingMsg::FileDone(idc));
-                                }
-                            });
-                            self.outgoing_file_path = None;
-                        }
-                    }
-                    RemoteEvent::FileRejected(id) => {
-                        self.remote_chat_log.push(format!("Đối tác từ chối file ({})", id));
-                        self.outgoing_file_path = None;
-                    }
-                    RemoteEvent::FileReceived { offer, path } => {
-                        self.remote_chat_log.push(format!("Đã nhận file {} -> {}", offer.name, path));
-                        pending_toast = Some(format!("Đã nhận file: {}", path));
-                    }
-                    RemoteEvent::Error(err) => {
-                        self.remote_status = format!("Lỗi: {}", err);
-                        self.remote_peer = None;
-                        should_clear = true;
-                    }
+    pub fn start_sunshine(&mut self) {
+        self.refresh_remote_support(true);
+        if !self.sunshine_status.installed {
+            self.notify("Chưa cài Sunshine. Bấm 'Cài Sunshine' trước.".to_string());
+            return;
+        }
+        self.ensure_sunshine_credentials(false);
+        match sunshine::start(&self.sunshine_status, self.sunshine_upnp) {
+            Ok(child) => {
+                self.sunshine_child = Some(child);
+                self.sunshine_status.running = true;
+                self.sunshine_status_at = Instant::now() - Duration::from_secs(30);
+                self.notify(
+                    "Đã bật Sunshine. Lần đầu GNOME sẽ hỏi chia sẻ màn hình — hãy bấm 'Chia sẻ'."
+                        .to_string(),
+                );
+            }
+            Err(err) => self.notify(err),
+        }
+    }
+
+    pub fn stop_sunshine(&mut self) {
+        if let Some(mut child) = self.sunshine_child.take() {
+            sunshine::stop(&mut child);
+        } else {
+            sunshine::stop_background();
+        }
+        self.sunshine_status.running = false;
+        self.sunshine_status.web_up = false;
+        self.sunshine_pairings.clear();
+        self.sunshine_pairing_status.clear();
+        self.sunshine_status_at = Instant::now() - Duration::from_secs(30);
+        self.notify("Đã tắt Sunshine. Không ai có thể kết nối từ xa.".to_string());
+    }
+
+    pub fn restart_sunshine(&mut self) {
+        if let Some(mut child) = self.sunshine_child.take() {
+            sunshine::stop(&mut child);
+        } else {
+            sunshine::stop_background();
+        }
+        std::thread::sleep(Duration::from_millis(350));
+        self.start_sunshine();
+    }
+
+    pub fn open_sunshine_ui(&mut self) {
+        sunshine::open_web_ui();
+        if self.sunshine_user.is_empty() {
+            self.notify(
+                "Đăng nhập web Sunshine bằng tài khoản bạn đã tạo ở lần chạy đầu.".to_string(),
+            );
+        }
+    }
+
+    pub fn refresh_sunshine_pairings(&mut self) {
+        if self.sunshine_pairing_rx.is_some() {
+            return;
+        }
+        if self.sunshine_user.trim().is_empty() || self.sunshine_pass.is_empty() {
+            self.sunshine_pairing_status =
+                "Chưa có tài khoản web Sunshine. Hãy nhập tài khoản bên dưới, hoặc ghép nối trong web UI."
+                    .to_string();
+            return;
+        }
+        let user = self.sunshine_user.trim().to_string();
+        let pass = self.sunshine_pass.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.sunshine_pairing_rx = Some(rx);
+        self.sunshine_pairing_status = "Đang tìm Moonlight đang chờ ghép nối...".to_string();
+        std::thread::spawn(move || {
+            let _ = tx.send(sunshine::fetch_pairings(&user, &pass));
+        });
+    }
+
+    pub fn submit_sunshine_pin(&mut self) {
+        if self.sunshine_pair_submit_rx.is_some() {
+            return;
+        }
+        let pin = self.sunshine_pin.trim().to_string();
+        if pin.len() != 4 || !pin.chars().all(|c| c.is_ascii_digit()) {
+            self.sunshine_pairing_status =
+                "PIN phải gồm đúng 4 chữ số (Moonlight hiển thị PIN sau khi bấm Connect)."
+                    .to_string();
+            return;
+        }
+        if self.sunshine_user.trim().is_empty() || self.sunshine_pass.is_empty() {
+            self.sunshine_pairing_status =
+                "Chưa có tài khoản web Sunshine để ghép nối tự động. Hãy ghép nối trong web UI."
+                    .to_string();
+            return;
+        }
+        let user = self.sunshine_user.trim().to_string();
+        let pass = self.sunshine_pass.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.sunshine_pair_submit_rx = Some(rx);
+        self.sunshine_pairing_status = "Đang gửi PIN tới Sunshine...".to_string();
+        std::thread::spawn(move || {
+            let _ = tx.send(sunshine::submit_pin(&user, &pass, None, &pin));
+        });
+    }
+
+    pub fn install_moonlight(&mut self) {
+        if self.moonlight_install_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.moonlight_install_rx = Some(rx);
+        self.moonlight_install_status = Some("Đang cài Moonlight...".to_string());
+        std::thread::spawn(move || {
+            let _ = tx.send(sunshine::install_moonlight_blocking());
+        });
+    }
+
+    pub fn open_moonlight(&mut self) {
+        sunshine::open_moonlight(&self.moonlight_status);
+    }
+
+    pub fn install_tailscale(&mut self) {
+        if self.tailscale_install_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.tailscale_install_rx = Some(rx);
+        self.tailscale_install_status =
+            Some("Đang cài Tailscale (nhập mật khẩu trong hộp thoại hệ thống)...".to_string());
+        std::thread::spawn(move || {
+            let _ = tx.send(sunshine::install_tailscale_blocking());
+        });
+    }
+
+    pub fn tailscale_login(&mut self) {
+        sunshine::open_tailscale_login();
+        self.notify(
+            "Đăng nhập Tailscale trên trình duyệt, sau đó bấm 'Làm mới' để lấy địa chỉ."
+                .to_string(),
+        );
+    }
+
+    /// Poll background tasks and keep the remote tab's status fresh.
+    pub fn tick_remote_support(&mut self) {
+        // Sunshine installer
+        let mut install_result: Option<Result<sunshine::InstallResult, String>> = None;
+        if let Some(rx) = &self.sunshine_install_rx {
+            match rx.try_recv() {
+                Ok(result) => install_result = Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.sunshine_install_status =
+                        Some("Tiến trình cài Sunshine đã dừng bất thường.".to_string());
+                    self.sunshine_install_rx = None;
                 }
             }
         }
-        if let Some(msg) = pending_toast {
-            self.notify(msg);
+        if let Some(result) = install_result {
+            self.sunshine_install_rx = None;
+            match result {
+                Ok(installed) => {
+                    self.sunshine_install_status = Some(format!(
+                        "Đã cài Sunshine {} ({}). Bấm 'Bật Sunshine' để dùng.",
+                        installed.version, installed.source
+                    ));
+                    self.refresh_remote_support(true);
+                    let _ = installed.binary;
+                    self.ensure_sunshine_credentials(false);
+                    self.notify(format!("Đã cài Sunshine {}.", installed.version));
+                }
+                Err(err) => {
+                    self.sunshine_install_status = Some(err.clone());
+                    self.notify(format!("Cài Sunshine thất bại: {}", err));
+                }
+            }
         }
-        if should_clear {
-            self.remote_handle = None;
+
+        // Pairing list
+        let mut pairings_result: Option<Result<Vec<Pairing>, String>> = None;
+        if let Some(rx) = &self.sunshine_pairing_rx {
+            match rx.try_recv() {
+                Ok(result) => pairings_result = Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.sunshine_pairing_status = "Không đọc được danh sách ghép nối.".to_string();
+                    self.sunshine_pairing_rx = None;
+                }
+            }
+        }
+        if let Some(result) = pairings_result {
+            self.sunshine_pairing_rx = None;
+            match result {
+                Ok(list) if list.is_empty() => {
+                    self.sunshine_pairings.clear();
+                    self.sunshine_pairing_status =
+                        "Chưa có yêu cầu nào. Trên Moonlight hãy nhập địa chỉ máy này và bấm Connect."
+                            .to_string();
+                }
+                Ok(list) => {
+                    self.sunshine_pairing_status =
+                        format!("Có {} thiết bị đang chờ PIN.", list.len());
+                    self.sunshine_pairings = list;
+                }
+                Err(err) => {
+                    self.sunshine_pairing_status = err;
+                    self.sunshine_pairings.clear();
+                }
+            }
+        }
+
+        // PIN submission
+        let mut submit_result: Option<Result<bool, String>> = None;
+        if let Some(rx) = &self.sunshine_pair_submit_rx {
+            match rx.try_recv() {
+                Ok(result) => submit_result = Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.sunshine_pairing_status = "Ghép nối bị gián đoạn.".to_string();
+                    self.sunshine_pair_submit_rx = None;
+                }
+            }
+        }
+        if let Some(result) = submit_result {
+            self.sunshine_pair_submit_rx = None;
+            match result {
+                Ok(true) => {
+                    self.sunshine_pin.clear();
+                    self.sunshine_pairings.clear();
+                    self.sunshine_pairing_status = "Ghép nối thành công!".to_string();
+                    self.notify("Đã ghép nối Moonlight với máy này.".to_string());
+                }
+                Ok(false) => {
+                    self.sunshine_pairing_status =
+                        "PIN không đúng hoặc Moonlight đã huỷ. Thử lại với PIN mới.".to_string();
+                }
+                Err(err) => {
+                    self.sunshine_pairing_status = err;
+                }
+            }
+        }
+
+        // Moonlight installer
+        let mut moonlight_result: Option<Result<(), String>> = None;
+        if let Some(rx) = &self.moonlight_install_rx {
+            match rx.try_recv() {
+                Ok(result) => moonlight_result = Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.moonlight_install_status = Some("Cài Moonlight bị gián đoạn.".to_string());
+                    self.moonlight_install_rx = None;
+                }
+            }
+        }
+        if let Some(result) = moonlight_result {
+            self.moonlight_install_rx = None;
+            match result {
+                Ok(_) => {
+                    self.moonlight_install_status = Some("Đã cài Moonlight.".to_string());
+                    self.moonlight_status = sunshine::detect_moonlight();
+                    self.notify("Đã cài Moonlight.".to_string());
+                }
+                Err(err) => {
+                    self.moonlight_install_status = Some(err);
+                }
+            }
+        }
+
+        // Tailscale installer (runs pkexec, so the user sees a system prompt).
+        let mut tailscale_result: Option<Result<(), String>> = None;
+        if let Some(rx) = &self.tailscale_install_rx {
+            match rx.try_recv() {
+                Ok(result) => tailscale_result = Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.tailscale_install_status = Some("Cài Tailscale bị gián đoạn.".to_string());
+                    self.tailscale_install_rx = None;
+                }
+            }
+        }
+        if let Some(result) = tailscale_result {
+            self.tailscale_install_rx = None;
+            match result {
+                Ok(_) => {
+                    self.tailscale_install_status =
+                        Some("Đã cài Tailscale. Bấm 'Đăng nhập' để kết nối tài khoản.".to_string());
+                    self.refresh_remote_support(true);
+                    self.notify("Đã cài Tailscale.".to_string());
+                }
+                Err(err) => {
+                    self.tailscale_install_status = Some(err);
+                }
+            }
+        }
+
+        // Public IP (used for the internet address shown to the technician).
+        if self.active_tab == Tab::Remote {
+            if self.sunshine_status.installed
+                && self.sunshine_public_ip_rx.is_none()
+                && self.sunshine_public_ip_at.elapsed() > Duration::from_secs(300)
+            {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.sunshine_public_ip_rx = Some(rx);
+                self.sunshine_public_ip_at = Instant::now();
+                std::thread::spawn(move || {
+                    let _ = tx.send(sunshine::fetch_public_ip());
+                });
+            }
+            let mut public_ip_result: Option<Result<String, String>> = None;
+            if let Some(rx) = &self.sunshine_public_ip_rx {
+                match rx.try_recv() {
+                    Ok(result) => public_ip_result = Some(result),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.sunshine_public_ip_rx = None;
+                    }
+                }
+            }
+            if let Some(result) = public_ip_result {
+                self.sunshine_public_ip_rx = None;
+                self.sunshine_public_ip = result.ok();
+            }
+
+            if self.sunshine_status_at.elapsed() > Duration::from_secs(5) {
+                self.refresh_remote_support(false);
+            }
         }
     }
 
@@ -820,7 +1043,8 @@ impl HealthCheckApp {
             self.hw_extra = extra;
             self.hw_extra_rx = None;
         }
-        if self.hw_extra_rx.is_none() && self.hw_extra_last_check.elapsed() >= Duration::from_secs(30)
+        if self.hw_extra_rx.is_none()
+            && self.hw_extra_last_check.elapsed() >= Duration::from_secs(30)
         {
             let (tx, rx) = std::sync::mpsc::channel();
             self.hw_extra_rx = Some(rx);
@@ -954,7 +1178,11 @@ impl HealthCheckApp {
                         _ => 0.0,
                     };
                 }
-                if sys.events.iter().any(|e| e.severity == HealthLevel::Critical) {
+                if sys
+                    .events
+                    .iter()
+                    .any(|e| e.severity == HealthLevel::Critical)
+                {
                     score -= 4.0;
                 }
             }
@@ -979,7 +1207,7 @@ impl HealthCheckApp {
             Tab::Storage => ("Storage & SSD", "Dung lượng ổ đĩa, SMART và tệp lớn"),
             Tab::Thermal => ("Thermal & Cooling", "Nhiệt độ cảm biến và tốc độ quạt"),
             Tab::Diagnostics => ("Diagnostics & Scan", "Quét phần cứng, hệ thống và tệp tin"),
-            Tab::Remote => ("Remote Support", "Chia sẻ màn hình qua Wi-Fi, chỉ khi bạn đồng ý"),
+            Tab::Remote => ("Remote Support", "Sunshine • điều khiển từ xa qua Internet"),
             Tab::History => ("History", "Các lần quét đã lưu trên máy"),
             Tab::Settings => ("Settings", "Cài đặt, cập nhật và quyền riêng tư"),
         }
@@ -1052,7 +1280,10 @@ impl HealthCheckApp {
             self.notify("Vui lòng quét máy trước khi xuất JSON.".to_string());
             return;
         };
-        let default_name = format!("LaptopHealth_{}.json", rep.timestamp.format("%Y%m%d_%H%M%S"));
+        let default_name = format!(
+            "LaptopHealth_{}.json",
+            rep.timestamp.format("%Y%m%d_%H%M%S")
+        );
         if let Some(path) = rfd::FileDialog::new()
             .set_file_name(&default_name)
             .add_filter("JSON", &["json"])
@@ -1072,6 +1303,17 @@ impl eframe::App for HealthCheckApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         theme::apply(ctx);
 
+        // Toasts are transient; the same message stays available in the
+        // notifications panel (🔔) after the toast disappears.
+        if self
+            .status_toast_at
+            .map(|at| at.elapsed() > Duration::from_secs(6))
+            .unwrap_or(false)
+        {
+            self.status_toast = None;
+            self.status_toast_at = None;
+        }
+
         // Close-to-background behavior (explicit user opt-in)
         if ctx.input(|i| i.viewport().close_requested()) && self.background_mode_enabled {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1082,7 +1324,7 @@ impl eframe::App for HealthCheckApp {
         }
 
         self.poll_scan_messages();
-        self.poll_remote_events(ctx);
+        self.tick_remote_support();
         self.tick_telemetry();
         self.tick_hw_extra();
         self.tick_dir_usage();
@@ -1090,7 +1332,13 @@ impl eframe::App for HealthCheckApp {
         self.maybe_run_auto_scan();
         self.poll_update_check();
         ctx.request_repaint_after(std::time::Duration::from_millis(
-            if self.is_scanning || self.remote_handle.is_some() {
+            if self.is_scanning
+                || self.sunshine_install_rx.is_some()
+                || self.moonlight_install_rx.is_some()
+                || self.tailscale_install_rx.is_some()
+                || self.sunshine_pairing_rx.is_some()
+                || self.sunshine_pair_submit_rx.is_some()
+            {
                 100
             } else if self.background_mode_enabled && self.auto_scan_enabled {
                 1000
@@ -1150,7 +1398,7 @@ impl eframe::App for HealthCheckApp {
                             (Tab::Storage, "💾", "Storage & SSD", "Ổ cứng"),
                             (Tab::Thermal, "♨", "Thermal & Cooling", "Nhiệt độ"),
                             (Tab::Diagnostics, "✚", "Diagnostics & Scan", "Chẩn đoán"),
-                            (Tab::Remote, "📡", "Remote Support", "Hỗ trợ Wi-Fi"),
+                            (Tab::Remote, "📡", "Remote Support", "Hỗ trợ từ xa"),
                             (Tab::History, "🕘", "History", "Lịch sử"),
                             (Tab::Settings, "⚙", "Settings", "Cài đặt"),
                         ];
@@ -1213,9 +1461,7 @@ impl eframe::App for HealthCheckApp {
                                 .strong()
                                 .color(theme::TEXT),
                         );
-                        ui.label(
-                            egui::RichText::new(page_sub).size(11.5).color(theme::MUTED),
-                        );
+                        ui.label(egui::RichText::new(page_sub).size(11.5).color(theme::MUTED));
                     });
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1274,7 +1520,6 @@ impl eframe::App for HealthCheckApp {
                                 Language::En => Language::Vi,
                             };
                         }
-
                     });
                 });
                 let rect = ui.max_rect();
@@ -1306,14 +1551,11 @@ impl eframe::App for HealthCheckApp {
                                 .size(11.0)
                                 .color(theme::MUTED),
                         );
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.small_button("✕").on_hover_text("Ẩn nhật ký").clicked() {
-                                    self.show_live_log_panel = false;
-                                }
-                            },
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("✕").on_hover_text("Ẩn nhật ký").clicked() {
+                                self.show_live_log_panel = false;
+                            }
+                        });
                     });
                     egui::ScrollArea::vertical()
                         .stick_to_bottom(true)
@@ -1376,12 +1618,8 @@ impl eframe::App for HealthCheckApp {
                                         .size(14.0)
                                         .color(theme::CYAN_BRIGHT),
                                 );
-                                ui.label(
-                                    egui::RichText::new(&toast)
-                                        .size(12.0)
-                                        .color(theme::TEXT),
-                                );
-                                if ui.small_button("✕").clicked() {
+                                ui.label(egui::RichText::new(&toast).size(12.0).color(theme::TEXT));
+                                if ui.small_button("x").on_hover_text("Đóng").clicked() {
                                     dismiss = true;
                                 }
                             });
@@ -1389,6 +1627,7 @@ impl eframe::App for HealthCheckApp {
                 });
             if dismiss {
                 self.status_toast = None;
+                self.status_toast_at = None;
             }
         }
 
@@ -1407,21 +1646,18 @@ impl eframe::App for HealthCheckApp {
                             "{} thông báo đã lưu trên máy",
                             self.notifications.len()
                         ));
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui
-                                    .add_enabled(
-                                        !self.notifications.is_empty(),
-                                        egui::Button::new("Xoá tất cả"),
-                                    )
-                                    .clicked()
-                                {
-                                    self.notifications.clear();
-                                    let _ = storage::save_notifications(&self.notifications);
-                                }
-                            },
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add_enabled(
+                                    !self.notifications.is_empty(),
+                                    egui::Button::new("Xoá tất cả"),
+                                )
+                                .clicked()
+                            {
+                                self.notifications.clear();
+                                let _ = storage::save_notifications(&self.notifications);
+                            }
+                        });
                     });
                     ui.separator();
                     egui::ScrollArea::vertical()
@@ -1484,6 +1720,15 @@ impl eframe::App for HealthCheckApp {
                     });
                 });
         }
+    }
+}
 
+impl Drop for HealthCheckApp {
+    fn drop(&mut self) {
+        // Remote support is opt-in for this app session: never leave the
+        // Sunshine host running after Laptop Health Check closes.
+        if let Some(mut child) = self.sunshine_child.take() {
+            sunshine::stop(&mut child);
+        }
     }
 }

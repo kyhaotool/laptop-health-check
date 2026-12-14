@@ -40,17 +40,27 @@ pub fn start_full_scan(req: ScanRequest) -> mpsc::Receiver<ScanMessage> {
         };
 
         emit_log("Bắt đầu quét sức khỏe máy tính (Minh bạch, chỉ đọc/lưu cục bộ)...");
-        let _ = tx.send(ScanMessage::Progress(0.05, "Đang kiểm tra phần cứng...".to_string()));
+        let _ = tx.send(ScanMessage::Progress(
+            0.05,
+            "Đang kiểm tra phần cứng...".to_string(),
+        ));
 
         // 1. Hardware & SMART
         let hw = hardware::collect_hardware_info(&mut emit_log);
         let _ = tx.send(ScanMessage::HardwareDone(hw.clone()));
-        let _ = tx.send(ScanMessage::Progress(0.30, "Đang kiểm tra hệ thống & Event Log...".to_string()));
+        let _ = tx.send(ScanMessage::Progress(
+            0.30,
+            "Đang kiểm tra hệ thống & Event Log...".to_string(),
+        ));
 
         // 2. System Health & Event Viewer
-        let sys = system::collect_system_health(is_admin, req.include_system_repairs, &mut emit_log);
+        let sys =
+            system::collect_system_health(is_admin, req.include_system_repairs, &mut emit_log);
         let _ = tx.send(ScanMessage::SystemDone(sys.clone()));
-        let _ = tx.send(ScanMessage::Progress(0.55, "Đang quét ổ cứng & tệp tin...".to_string()));
+        let _ = tx.send(ScanMessage::Progress(
+            0.55,
+            "Đang quét ổ cứng & tệp tin...".to_string(),
+        ));
 
         // 3. File Scanner
         let files = if req.include_file_scan {

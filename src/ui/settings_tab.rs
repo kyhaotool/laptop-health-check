@@ -40,9 +40,11 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         ui.strong("Xuất báo cáo");
         ui.separator();
         ui.label(
-            egui::RichText::new("Xuất kết quả quét gần nhất để lưu trữ hoặc gửi cho kỹ thuật viên.")
-                .size(11.5)
-                .color(theme::MUTED),
+            egui::RichText::new(
+                "Xuất kết quả quét gần nhất để lưu trữ hoặc gửi cho kỹ thuật viên.",
+            )
+            .size(11.5)
+            .color(theme::MUTED),
         );
         ui.horizontal(|ui| {
             if ui.button("HTML/PDF").clicked() {

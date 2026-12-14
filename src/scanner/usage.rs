@@ -17,7 +17,6 @@ pub struct UsageEntry {
 /// Aggregated disk usage for the direct children of one directory.
 #[derive(Clone)]
 pub struct DirUsage {
-    pub path: PathBuf,
     pub total_size: u64,
     pub total_items: u64,
     pub total_files: u64,
@@ -37,7 +36,6 @@ pub fn scan_dir(path: &Path, counter: &AtomicU64) -> DirUsage {
         Ok(r) => r,
         Err(_) => {
             return DirUsage {
-                path: path.to_path_buf(),
                 total_size: 0,
                 total_items: 0,
                 total_files: 0,
@@ -124,7 +122,6 @@ pub fn scan_dir(path: &Path, counter: &AtomicU64) -> DirUsage {
     });
 
     DirUsage {
-        path: path.to_path_buf(),
         total_size,
         total_items,
         total_files,

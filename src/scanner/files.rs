@@ -146,13 +146,7 @@ mod tests {
         let mut prog_fn = |_: usize| {};
 
         // Threshold 1024 B: should only match medium.bin
-        let res = scan_files(
-            tmp.to_str().unwrap(),
-            1024,
-            180,
-            &mut log_fn,
-            &mut prog_fn,
-        );
+        let res = scan_files(tmp.to_str().unwrap(), 1024, 180, &mut log_fn, &mut prog_fn);
         assert_eq!(res.total_files_scanned, 2);
         assert_eq!(res.matching_files.len(), 1);
         assert_eq!(res.matching_files[0].name, "medium.bin");

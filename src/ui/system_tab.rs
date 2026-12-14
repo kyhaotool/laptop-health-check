@@ -78,11 +78,9 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
     let Some(rep) = &app.current_report else {
         ui.label(
-            egui::RichText::new(
-                "Chưa có dữ liệu kiểm tra hệ thống. Bấm “Quét ngay” để bắt đầu.",
-            )
-            .size(12.0)
-            .color(theme::MUTED),
+            egui::RichText::new("Chưa có dữ liệu kiểm tra hệ thống. Bấm “Quét ngay” để bắt đầu.")
+                .size(12.0)
+                .color(theme::MUTED),
         );
         return;
     };
@@ -143,10 +141,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                         .inner_margin(egui::Margin::same(10.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.colored_label(
-                                    HealthCheckApp::health_color(ev.severity),
-                                    "●",
-                                );
+                                ui.colored_label(HealthCheckApp::health_color(ev.severity), "●");
                                 ui.strong(format!(
                                     "[{}] {} (ID: {})",
                                     ev.log_name, ev.provider, ev.event_id
@@ -158,10 +153,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                                 );
                             });
                             ui.label(egui::RichText::new(&ev.message).size(12.0));
-                            ui.colored_label(
-                                theme::CYAN,
-                                format!("💡 Gợi ý: {}", ev.hint),
-                            );
+                            ui.colored_label(theme::CYAN, format!("💡 Gợi ý: {}", ev.hint));
                         });
                     ui.add_space(4.0);
                 }

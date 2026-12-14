@@ -57,308 +57,297 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     let mut nav_to: Option<Tab> = None;
 
     {
-            // Status banner
-            theme::glass().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (dot, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                    let color = HealthCheckApp::health_color(data.level);
-                    for i in (1..=3).rev() {
-                        ui.painter().circle_filled(
-                            dot.center(),
-                            5.0 + i as f32 * 2.0,
-                            theme::a(color, 16),
-                        );
-                    }
-                    ui.painter().circle_filled(dot.center(), 5.5, color);
-                    ui.add_space(4.0);
-
-                    ui.vertical(|ui| {
-                        theme::section_label(ui, "System Status");
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(status_text(data.level))
-                                    .size(18.0)
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            );
-                            ui.label(
-                                egui::RichText::new(format!("({}%)", data.score))
-                                    .size(15.0)
-                                    .strong()
-                                    .color(color),
-                            );
-                            ui.label(
-                                egui::RichText::new(english_status(data.level))
-                                    .size(10.5)
-                                    .color(theme::a(color, 210)),
-                            );
-                        });
-                    });
-
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        theme::section_label(ui, "Lần quét gần nhất");
-                        ui.label(
-                            egui::RichText::new(&data.last_scan)
-                                .size(13.0)
-                                .color(theme::TEXT),
-                        );
-                    });
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = if app.is_scanning {
-                            "Đang quét..."
-                        } else {
-                            "⚡  Quét ngay"
-                        };
-                        let button = egui::Button::new(
-                            egui::RichText::new(label)
-                                .size(14.0)
-                                .strong()
-                                .color(theme::BG_DEEP),
-                        )
-                        .fill(if app.is_scanning {
-                            theme::a(theme::CYAN, 90)
-                        } else {
-                            theme::CYAN
-                        })
-                        .stroke(egui::Stroke::new(1.0_f32, theme::CYAN_BRIGHT))
-                        .rounding(egui::Rounding::same(12.0))
-                        .min_size(egui::vec2(156.0, 40.0));
-                        if ui.add_enabled(!app.is_scanning, button).clicked() {
-                            app.trigger_full_scan();
-                        }
-                    });
-                });
-
-                if app.is_scanning || app.progress > 0.0 {
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        theme::progress(
-                            ui,
-                            app.progress,
-                            if app.is_scanning {
-                                theme::CYAN
-                            } else {
-                                theme::GREEN
-                            },
-                            7.0,
-                        );
-                        ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new(&app.progress_label)
-                                .size(11.0)
-                                .color(theme::MUTED),
-                        );
-                    });
-                }
-            });
-
-            ui.add_space(14.0);
-
-            // Hero gauge + ECG
-            theme::glass().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let gauge_size = if ui.available_width() > 860.0 {
-                        190.0
-                    } else {
-                        158.0
-                    };
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(gauge_size + 24.0, 196.0),
-                        egui::Layout::top_down(egui::Align::Center),
-                        |ui| {
-                            theme::gauge(
-                                ui,
-                                data.score as f32 / 100.0,
-                                &format!("{}%", data.score),
-                                "HEALTH SCORE",
-                                theme::CYAN,
-                                gauge_size,
-                            );
-                        },
+        // Status banner
+        theme::glass().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                let color = HealthCheckApp::health_color(data.level);
+                for i in (1..=3).rev() {
+                    ui.painter().circle_filled(
+                        dot.center(),
+                        5.0 + i as f32 * 2.0,
+                        theme::a(color, 16),
                     );
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            theme::section_label(ui, "System Vitals");
-                            ui.add_space(6.0);
-                            let (dot, _) =
-                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                            ui.painter().circle_filled(dot.center(), 3.0, theme::GREEN);
-                            ui.label(
-                                egui::RichText::new("LIVE")
-                                    .size(9.5)
-                                    .strong()
-                                    .color(theme::GREEN),
-                            );
-                        });
+                }
+                ui.painter().circle_filled(dot.center(), 5.5, color);
+                ui.add_space(4.0);
+
+                ui.vertical(|ui| {
+                    theme::section_label(ui, "System Status");
+                    ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new(headline(data.level, data.score))
-                                .size(21.0)
+                            egui::RichText::new(status_text(data.level))
+                                .size(18.0)
                                 .strong()
                                 .color(egui::Color32::WHITE),
                         );
                         ui.label(
-                            egui::RichText::new(headline_en(data.level))
-                                .size(11.5)
-                                .color(theme::MUTED),
+                            egui::RichText::new(format!("({}%)", data.score))
+                                .size(15.0)
+                                .strong()
+                                .color(color),
                         );
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            theme::pill(
-                                ui,
-                                &format!("CPU {:.0}%", data.cpu_percent),
-                                theme::CYAN_BRIGHT,
-                            );
-                            theme::pill(
-                                ui,
-                                &format!("RAM {:.0}%", data.ram_percent),
-                                theme::CYAN,
-                            );
-                            theme::pill(
-                                ui,
-                                &match data.cpu_temp {
-                                    Some(t) => format!("TEMP {:.0}°C", t),
-                                    None => "TEMP --".to_string(),
-                                },
-                                theme::BLUE,
-                            );
-                            if let Some(rpm) = data.fan_rpm {
-                                theme::pill(
-                                    ui,
-                                    &format!("FAN {} RPM", thousands(rpm)),
-                                    theme::MUTED,
-                                );
-                            }
-                        });
+                        ui.label(
+                            egui::RichText::new(english_status(data.level))
+                                .size(10.5)
+                                .color(theme::a(color, 210)),
+                        );
                     });
+                });
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    theme::section_label(ui, "Lần quét gần nhất");
+                    ui.label(
+                        egui::RichText::new(&data.last_scan)
+                            .size(13.0)
+                            .color(theme::TEXT),
+                    );
+                });
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if app.is_scanning {
+                        "Đang quét..."
+                    } else {
+                        "⚡  Quét ngay"
+                    };
+                    let button = egui::Button::new(
+                        egui::RichText::new(label)
+                            .size(14.0)
+                            .strong()
+                            .color(theme::BG_DEEP),
+                    )
+                    .fill(if app.is_scanning {
+                        theme::a(theme::CYAN, 90)
+                    } else {
+                        theme::CYAN
+                    })
+                    .stroke(egui::Stroke::new(1.0_f32, theme::CYAN_BRIGHT))
+                    .rounding(egui::Rounding::same(12.0))
+                    .min_size(egui::vec2(156.0, 40.0));
+                    if ui.add_enabled(!app.is_scanning, button).clicked() {
+                        app.trigger_full_scan();
+                    }
                 });
             });
 
-            ui.add_space(14.0);
-
-            // Four metric cards
-            let metrics = build_metrics(&data);
-            let wide = ui.available_width() > 930.0;
-            if wide {
-                ui.columns(4, |cols| {
-                    for (i, metric) in metrics.iter().enumerate() {
-                        if metric_card(&mut cols[i], metric).clicked() {
-                            nav_to = Some(metric.tab);
-                        }
-                    }
-                });
-            } else {
-                ui.columns(2, |cols| {
-                    if metric_card(&mut cols[0], &metrics[0]).clicked() {
-                        nav_to = Some(metrics[0].tab);
-                    }
-                    if metric_card(&mut cols[1], &metrics[1]).clicked() {
-                        nav_to = Some(metrics[1].tab);
-                    }
-                });
-                ui.add_space(14.0);
-                ui.columns(2, |cols| {
-                    if metric_card(&mut cols[0], &metrics[2]).clicked() {
-                        nav_to = Some(metrics[2].tab);
-                    }
-                    if metric_card(&mut cols[1], &metrics[3]).clicked() {
-                        nav_to = Some(metrics[3].tab);
-                    }
+            if app.is_scanning || app.progress > 0.0 {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    theme::progress(
+                        ui,
+                        app.progress,
+                        if app.is_scanning {
+                            theme::CYAN
+                        } else {
+                            theme::GREEN
+                        },
+                        7.0,
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(&app.progress_label)
+                            .size(11.0)
+                            .color(theme::MUTED),
+                    );
                 });
             }
+        });
 
-            ui.add_space(14.0);
+        ui.add_space(14.0);
 
-            // Bottom summary panels
-            ui.columns(2, |cols| {
-                theme::glass().show(&mut cols[0], |ui| {
-                    ui.set_min_height(196.0);
+        // Hero gauge + ECG
+        theme::glass().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let gauge_size = if ui.available_width() > 860.0 {
+                    190.0
+                } else {
+                    158.0
+                };
+                ui.allocate_ui_with_layout(
+                    egui::vec2(gauge_size + 24.0, 196.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        theme::gauge(
+                            ui,
+                            data.score as f32 / 100.0,
+                            &format!("{}%", data.score),
+                            "HEALTH SCORE",
+                            theme::CYAN,
+                            gauge_size,
+                        );
+                    },
+                );
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
                     ui.horizontal(|ui| {
+                        theme::section_label(ui, "System Vitals");
+                        ui.add_space(6.0);
+                        let (dot, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, theme::GREEN);
                         ui.label(
-                            egui::RichText::new("Chẩn đoán tổng hợp")
+                            egui::RichText::new("LIVE")
+                                .size(9.5)
+                                .strong()
+                                .color(theme::GREEN),
+                        );
+                    });
+                    ui.label(
+                        egui::RichText::new(headline(data.level, data.score))
+                            .size(21.0)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    );
+                    ui.label(
+                        egui::RichText::new(headline_en(data.level))
+                            .size(11.5)
+                            .color(theme::MUTED),
+                    );
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        theme::pill(
+                            ui,
+                            &format!("CPU {:.0}%", data.cpu_percent),
+                            theme::CYAN_BRIGHT,
+                        );
+                        theme::pill(ui, &format!("RAM {:.0}%", data.ram_percent), theme::CYAN);
+                        theme::pill(
+                            ui,
+                            &match data.cpu_temp {
+                                Some(t) => format!("TEMP {:.0}°C", t),
+                                None => "TEMP --".to_string(),
+                            },
+                            theme::BLUE,
+                        );
+                        if let Some(rpm) = data.fan_rpm {
+                            theme::pill(ui, &format!("FAN {} RPM", thousands(rpm)), theme::MUTED);
+                        }
+                    });
+                });
+            });
+        });
+
+        ui.add_space(14.0);
+
+        // Four metric cards
+        let metrics = build_metrics(&data);
+        let wide = ui.available_width() > 930.0;
+        if wide {
+            ui.columns(4, |cols| {
+                for (i, metric) in metrics.iter().enumerate() {
+                    if metric_card(&mut cols[i], metric).clicked() {
+                        nav_to = Some(metric.tab);
+                    }
+                }
+            });
+        } else {
+            ui.columns(2, |cols| {
+                if metric_card(&mut cols[0], &metrics[0]).clicked() {
+                    nav_to = Some(metrics[0].tab);
+                }
+                if metric_card(&mut cols[1], &metrics[1]).clicked() {
+                    nav_to = Some(metrics[1].tab);
+                }
+            });
+            ui.add_space(14.0);
+            ui.columns(2, |cols| {
+                if metric_card(&mut cols[0], &metrics[2]).clicked() {
+                    nav_to = Some(metrics[2].tab);
+                }
+                if metric_card(&mut cols[1], &metrics[3]).clicked() {
+                    nav_to = Some(metrics[3].tab);
+                }
+            });
+        }
+
+        ui.add_space(14.0);
+
+        // Bottom summary panels
+        ui.columns(2, |cols| {
+            theme::glass().show(&mut cols[0], |ui| {
+                ui.set_min_height(196.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("Chẩn đoán tổng hợp")
+                            .size(15.0)
+                            .strong()
+                            .color(theme::TEXT),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("Chi tiết →")
+                                        .size(11.0)
+                                        .color(theme::CYAN),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            nav_to = Some(Tab::Diagnostics);
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                for row in &data.checks {
+                    check_row(ui, row);
+                    ui.add_space(7.0);
+                }
+            });
+
+            theme::glass().show(&mut cols[1], |ui| {
+                ui.set_min_height(196.0);
+                ui.horizontal(|ui| {
+                    theme::icon_chip(ui, "✦", theme::AMBER);
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new("Đề xuất tối ưu")
                                 .size(15.0)
                                 .strong()
                                 .color(theme::TEXT),
                         );
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new("Chi tiết →")
-                                                .size(11.0)
-                                                .color(theme::CYAN),
-                                        )
-                                        .frame(false),
-                                    )
-                                    .clicked()
-                                {
-                                    nav_to = Some(Tab::Diagnostics);
-                                }
-                            },
-                        );
+                        theme::section_label(ui, "Recommended Action");
                     });
-                    ui.add_space(8.0);
-                    for row in &data.checks {
-                        check_row(ui, row);
-                        ui.add_space(7.0);
-                    }
                 });
-
-                theme::glass().show(&mut cols[1], |ui| {
-                    ui.set_min_height(196.0);
-                    ui.horizontal(|ui| {
-                        theme::icon_chip(ui, "✦", theme::AMBER);
-                        ui.add_space(2.0);
-                        ui.vertical(|ui| {
-                            ui.label(
-                                egui::RichText::new("Đề xuất tối ưu")
-                                    .size(15.0)
-                                    .strong()
-                                    .color(theme::TEXT),
-                            );
-                            theme::section_label(ui, "Recommended Action");
-                        });
-                    });
-                    ui.add_space(10.0);
-                    ui.label(
-                        egui::RichText::new(&data.recommendation)
-                            .size(13.0)
-                            .color(theme::TEXT),
-                    );
-                    ui.add_space(12.0);
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Mở chẩn đoán & quét  →")
-                                    .size(12.0)
-                                    .color(theme::BG_DEEP)
-                                    .strong(),
-                            )
-                            .fill(theme::a(theme::CYAN, 210))
-                            .stroke(egui::Stroke::new(1.0_f32, theme::CYAN_BRIGHT))
-                            .rounding(egui::Rounding::same(10.0)),
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new(&data.recommendation)
+                        .size(13.0)
+                        .color(theme::TEXT),
+                );
+                ui.add_space(12.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Mở chẩn đoán & quét  →")
+                                .size(12.0)
+                                .color(theme::BG_DEEP)
+                                .strong(),
                         )
-                        .clicked()
-                    {
-                        nav_to = Some(Tab::Diagnostics);
-                    }
-                });
+                        .fill(theme::a(theme::CYAN, 210))
+                        .stroke(egui::Stroke::new(1.0_f32, theme::CYAN_BRIGHT))
+                        .rounding(egui::Rounding::same(10.0)),
+                    )
+                    .clicked()
+                {
+                    nav_to = Some(Tab::Diagnostics);
+                }
             });
+        });
 
-            ui.add_space(12.0);
-            ui.label(
-                egui::RichText::new(
-                    "Dữ liệu được cập nhật mỗi giây từ cảm biến của máy. Không gửi ra ngoài.",
-                )
-                .size(10.5)
-                .color(theme::FAINT),
-            );
+        ui.add_space(12.0);
+        ui.label(
+            egui::RichText::new(
+                "Dữ liệu được cập nhật mỗi giây từ cảm biến của máy. Không gửi ra ngoài.",
+            )
+            .size(10.5)
+            .color(theme::FAINT),
+        );
     }
 
     if let Some(tab) = nav_to {
@@ -406,14 +395,13 @@ fn collect(app: &HealthCheckApp) -> DashData {
         0.0
     };
 
-    let smart = report
-        .and_then(|r| {
-            r.hardware
-                .smart_disks
-                .iter()
-                .map(|d| d.level)
-                .max_by_key(|l| level_rank(*l))
-        });
+    let smart = report.and_then(|r| {
+        r.hardware
+            .smart_disks
+            .iter()
+            .map(|d| d.level)
+            .max_by_key(|l| level_rank(*l))
+    });
 
     let system_level = report.and_then(|r| r.system.as_ref()).map(|sys| {
         [sys.chkdsk_level, sys.sfc_level, sys.dism_level]
@@ -438,7 +426,11 @@ fn collect(app: &HealthCheckApp) -> DashData {
             } else if mins < 24 * 60 {
                 format!("{} giờ trước", mins / 60)
             } else {
-                format!("{} ngày trước • {}", mins / (24 * 60), r.timestamp.format("%d/%m %H:%M"))
+                format!(
+                    "{} ngày trước • {}",
+                    mins / (24 * 60),
+                    r.timestamp.format("%d/%m %H:%M")
+                )
             }
         }
         None => "Chưa quét lần nào".to_string(),
@@ -586,10 +578,7 @@ fn build_metrics(d: &DashData) -> Vec<Metric> {
                 None => "N/A".to_string(),
             },
             unit: if d.cpu_temp.is_some() { "°C" } else { "" },
-            subtitle: format!(
-                "Tải CPU {:.0}% • RAM {:.0}%",
-                d.cpu_percent, d.ram_percent
-            ),
+            subtitle: format!("Tải CPU {:.0}% • RAM {:.0}%", d.cpu_percent, d.ram_percent),
             fraction: d.cpu_percent.max(d.ram_percent) / 100.0,
             accent: theme::CYAN,
             status: cpu_status.to_string(),
@@ -620,10 +609,7 @@ fn build_metrics(d: &DashData) -> Vec<Metric> {
                 d.disk_file_system
                     .clone()
                     .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| d
-                        .disk_name
-                        .clone()
-                        .unwrap_or_else(|| "Ổ cứng".to_string())),
+                    .unwrap_or_else(|| d.disk_name.clone().unwrap_or_else(|| "Ổ cứng".to_string())),
                 status_text(smart_level)
             ),
             tab: Tab::Storage,
@@ -640,14 +626,15 @@ fn build_metrics(d: &DashData) -> Vec<Metric> {
                 Some(t) => format!("Nhiệt độ cao nhất {:.0}°C", t),
                 None => "Không có cảm biến nhiệt".to_string(),
             },
-            fraction: d.cpu_temp.map(|t| (t / 100.0).clamp(0.0, 1.0)).unwrap_or(0.0),
+            fraction: d
+                .cpu_temp
+                .map(|t| (t / 100.0).clamp(0.0, 1.0))
+                .unwrap_or(0.0),
             accent: theme::CYAN_BRIGHT,
             status: fan_status.to_string(),
             status_color: HealthCheckApp::health_color(fan_level),
             footer: match (d.fan_rpm, d.cpu_temp) {
-                (_, Some(t)) if t >= 75.0 => {
-                    "Nhiệt độ cao • nên vệ sinh tản nhiệt".to_string()
-                }
+                (_, Some(t)) if t >= 75.0 => "Nhiệt độ cao • nên vệ sinh tản nhiệt".to_string(),
                 (Some(_), _) => "Luồng gió ổn định • Tản nhiệt tốt".to_string(),
                 (None, _) => "Không đọc được tốc độ quạt".to_string(),
             },
@@ -689,11 +676,7 @@ fn metric_card(ui: &mut egui::Ui, m: &Metric) -> egui::Response {
                     .color(egui::Color32::WHITE),
             );
             if !m.unit.is_empty() {
-                ui.label(
-                    egui::RichText::new(m.unit)
-                        .size(11.5)
-                        .color(theme::MUTED),
-                );
+                ui.label(egui::RichText::new(m.unit).size(11.5).color(theme::MUTED));
             }
         });
         ui.label(
@@ -704,11 +687,7 @@ fn metric_card(ui: &mut egui::Ui, m: &Metric) -> egui::Response {
         ui.add_space(9.0);
         theme::progress(ui, m.fraction, m.accent, 7.0);
         ui.add_space(7.0);
-        ui.label(
-            egui::RichText::new(&m.footer)
-                .size(9.5)
-                .color(theme::FAINT),
-        );
+        ui.label(egui::RichText::new(&m.footer).size(9.5).color(theme::FAINT));
     });
     response
         .response
@@ -720,7 +699,8 @@ fn check_row(ui: &mut egui::Ui, row: &CheckRow) {
     let color = check_color(row.state);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-        ui.painter().circle_filled(rect.center(), 7.0, theme::a(color, 26));
+        ui.painter()
+            .circle_filled(rect.center(), 7.0, theme::a(color, 26));
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -843,12 +823,7 @@ fn battery_check_row(battery: &Option<BatteryInfo>) -> CheckRow {
     }
 }
 
-fn storage_check_row(
-    free: u64,
-    total: u64,
-    smart: Option<HealthLevel>,
-    scanned: bool,
-) -> CheckRow {
+fn storage_check_row(free: u64, total: u64, smart: Option<HealthLevel>, scanned: bool) -> CheckRow {
     let free_ratio = if total > 0 {
         free as f32 / total as f32
     } else {
@@ -983,5 +958,6 @@ fn recommendation(
     if matches!(system, Some(HealthLevel::Warning | HealthLevel::Critical)) {
         return "Phát hiện dấu hiệu lỗi hệ thống. Mở Diagnostics & Scan để xem chi tiết và chạy công cụ sửa lỗi.".to_string();
     }
-    "Tắt bớt ứng dụng khởi động không cần thiết để máy khởi động nhanh hơn và tiết kiệm pin.".to_string()
+    "Tắt bớt ứng dụng khởi động không cần thiết để máy khởi động nhanh hơn và tiết kiệm pin."
+        .to_string()
 }

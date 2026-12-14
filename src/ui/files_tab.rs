@@ -1,6 +1,4 @@
-use crate::models::{
-    format_bytes, MAX_FILE_THRESHOLD_BYTES, SLIDER_MIN_FILE_THRESHOLD_BYTES,
-};
+use crate::models::{format_bytes, MAX_FILE_THRESHOLD_BYTES, SLIDER_MIN_FILE_THRESHOLD_BYTES};
 use crate::scanner::files as file_scanner;
 use crate::ui::{theme, FileSort, HealthCheckApp, SizeUnit};
 use eframe::egui;
@@ -154,7 +152,8 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             // Logarithmic slider from 1 KB (2^10) to 10 GB (~10_737_418_240)
             let min_log = (SLIDER_MIN_FILE_THRESHOLD_BYTES as f64).log2();
             let max_log = (MAX_FILE_THRESHOLD_BYTES as f64).log2();
-            let mut log_val = (app.min_size_bytes.max(SLIDER_MIN_FILE_THRESHOLD_BYTES) as f64).log2();
+            let mut log_val =
+                (app.min_size_bytes.max(SLIDER_MIN_FILE_THRESHOLD_BYTES) as f64).log2();
             if ui
                 .add(
                     egui::Slider::new(&mut log_val, min_log..=max_log)
@@ -163,10 +162,10 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 )
                 .changed()
             {
-                let bytes = (2.0_f64.powf(log_val))
-                    .round()
-                    .clamp(SLIDER_MIN_FILE_THRESHOLD_BYTES as f64, MAX_FILE_THRESHOLD_BYTES as f64)
-                    as u64;
+                let bytes = (2.0_f64.powf(log_val)).round().clamp(
+                    SLIDER_MIN_FILE_THRESHOLD_BYTES as f64,
+                    MAX_FILE_THRESHOLD_BYTES as f64,
+                ) as u64;
                 app.set_threshold_bytes(bytes);
             }
         });
@@ -228,7 +227,10 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
         ui.separator();
         ui.label("Sắp xếp:");
-        if ui.selectable_label(app.sort_col == FileSort::Size, "Dung lượng").clicked() {
+        if ui
+            .selectable_label(app.sort_col == FileSort::Size, "Dung lượng")
+            .clicked()
+        {
             if app.sort_col == FileSort::Size {
                 app.sort_desc = !app.sort_desc;
             } else {
@@ -236,7 +238,10 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 app.sort_desc = true;
             }
         }
-        if ui.selectable_label(app.sort_col == FileSort::DaysOld, "Số ngày chưa dùng").clicked() {
+        if ui
+            .selectable_label(app.sort_col == FileSort::DaysOld, "Số ngày chưa dùng")
+            .clicked()
+        {
             if app.sort_col == FileSort::DaysOld {
                 app.sort_desc = !app.sort_desc;
             } else {
@@ -244,7 +249,10 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                 app.sort_desc = true;
             }
         }
-        if ui.selectable_label(app.sort_col == FileSort::Name, "Tên").clicked() {
+        if ui
+            .selectable_label(app.sort_col == FileSort::Name, "Tên")
+            .clicked()
+        {
             if app.sort_col == FileSort::Name {
                 app.sort_desc = !app.sort_desc;
             } else {
@@ -309,7 +317,11 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             FileSort::DaysOld => a.days_since_access.cmp(&b.days_since_access),
             FileSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
         };
-        if app.sort_desc { ord.reverse() } else { ord }
+        if app.sort_desc {
+            ord.reverse()
+        } else {
+            ord
+        }
     });
 
     // File table: horizontal scroll only, so wide columns stay reachable while the
@@ -317,43 +329,44 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
     egui::ScrollArea::horizontal()
         .id_salt("files_table_hscroll")
         .show(ui, |ui| {
-    egui::Grid::new("files_table_grid")
-        .striped(true)
-        .min_col_width(60.0)
-        .show(ui, |ui| {
-            ui.strong("Chọn");
-            ui.strong("Tên tệp");
-            ui.strong("Dung lượng");
-            ui.strong("Truy cập cuối");
-            ui.strong("Đường dẫn");
-            ui.end_row();
+            egui::Grid::new("files_table_grid")
+                .striped(true)
+                .min_col_width(60.0)
+                .show(ui, |ui| {
+                    ui.strong("Chọn");
+                    ui.strong("Tên tệp");
+                    ui.strong("Dung lượng");
+                    ui.strong("Truy cập cuối");
+                    ui.strong("Đường dẫn");
+                    ui.end_row();
 
-            for f in rows.iter().take(500) {
-                let mut checked = app.selected_files.contains(&f.path);
-                if ui.checkbox(&mut checked, "").changed() {
-                    if checked {
-                        app.selected_files.insert(f.path.clone());
-                    } else {
-                        app.selected_files.remove(&f.path);
+                    for f in rows.iter().take(500) {
+                        let mut checked = app.selected_files.contains(&f.path);
+                        if ui.checkbox(&mut checked, "").changed() {
+                            if checked {
+                                app.selected_files.insert(f.path.clone());
+                            } else {
+                                app.selected_files.remove(&f.path);
+                            }
+                        }
+                        ui.label(&f.name);
+                        ui.label(format_bytes(f.size_bytes));
+                        if f.is_old {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(234, 179, 8),
+                                format!("{} ({} ngày)", f.last_accessed, f.days_since_access),
+                            );
+                        } else {
+                            ui.label(format!(
+                                "{} ({} ngày)",
+                                f.last_accessed, f.days_since_access
+                            ));
+                        }
+                        ui.monospace(&f.path);
+                        ui.end_row();
                     }
-                }
-                ui.label(&f.name);
-                ui.label(format_bytes(f.size_bytes));
-                if f.is_old {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(234, 179, 8),
-                        format!("{} ({} ngày)", f.last_accessed, f.days_since_access),
-                    );
-                } else {
-                    ui.label(format!("{} ({} ngày)", f.last_accessed, f.days_since_access));
-                }
-                ui.monospace(&f.path);
-                ui.end_row();
-            }
+                });
         });
-        });
-
-
 }
 
 fn delete_confirm_dialog(app: &mut HealthCheckApp, ctx: &egui::Context) {
@@ -370,11 +383,13 @@ fn delete_confirm_dialog(app: &mut HealthCheckApp, ctx: &egui::Context) {
                 egui::Color32::from_rgb(239, 68, 68),
                 format!("Bạn sắp xóa vĩnh viễn {} tệp tin sau:", paths.len()),
             );
-            egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                for p in &paths {
-                    ui.monospace(p);
-                }
-            });
+            egui::ScrollArea::vertical()
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    for p in &paths {
+                        ui.monospace(p);
+                    }
+                });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button("Xác nhận XÓA").clicked() {
@@ -387,7 +402,9 @@ fn delete_confirm_dialog(app: &mut HealthCheckApp, ctx: &egui::Context) {
                                 .into_iter()
                                 .filter_map(|(p, r)| if r.is_ok() { Some(p) } else { None })
                                 .collect();
-                            f_res.matching_files.retain(|f| !deleted_set.contains(&f.path));
+                            f_res
+                                .matching_files
+                                .retain(|f| !deleted_set.contains(&f.path));
                         }
                     }
                     app.selected_files.clear();
@@ -429,11 +446,7 @@ fn folder_usage(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
         let mut go: Option<std::path::PathBuf> = None;
         ui.horizontal(|ui| {
             let home = std::path::PathBuf::from(file_scanner::default_scan_root());
-            if ui
-                .small_button("🏠")
-                .on_hover_text("Thư mục gốc")
-                .clicked()
-            {
+            if ui.small_button("🏠").on_hover_text("Thư mục gốc").clicked() {
                 go = Some(home.clone());
             }
             if let Ok(rel) = app.du_path.strip_prefix(&home) {
@@ -467,9 +480,7 @@ fn folder_usage(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
 
         ui.add_space(4.0);
         if app.du_scanning() {
-            let scanned = app
-                .du_progress
-                .load(std::sync::atomic::Ordering::Relaxed);
+            let scanned = app.du_progress.load(std::sync::atomic::Ordering::Relaxed);
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(
@@ -541,11 +552,7 @@ fn folder_usage(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                         });
                         ui.label(format_bytes(e.size));
                         ui.label(thousands(e.items));
-                        ui.label(
-                            e.modified
-                                .map(ago)
-                                .unwrap_or_else(|| "-".to_string()),
-                        );
+                        ui.label(e.modified.map(ago).unwrap_or_else(|| "-".to_string()));
 
                         if e.is_dir {
                             if ui.small_button("Mở ›").clicked() {

@@ -67,10 +67,10 @@ fn read_battery_linux() -> Option<BatteryInfo> {
 
     let percent = num("capacity");
     let status = read("status").unwrap_or_default();
-    let cycle_count = num("cycle_count")
-        .map(|v| v as u32)
-        .filter(|v| *v > 0);
-    let temp_c = num("temp").map(|t| t / 10.0).filter(|t| *t > 0.0 && *t < 100.0);
+    let cycle_count = num("cycle_count").map(|v| v as u32).filter(|v| *v > 0);
+    let temp_c = num("temp")
+        .map(|t| t / 10.0)
+        .filter(|t| *t > 0.0 && *t < 100.0);
 
     let design_wh = num("energy_full_design")
         .or_else(|| num("charge_full_design"))

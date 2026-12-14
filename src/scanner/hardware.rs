@@ -106,7 +106,10 @@ fn read_windows_acpi_temps() -> Vec<(String, f32)> {
             if let Ok(raw) = line.trim().parse::<f32>() {
                 let celsius = (raw / 10.0) - 273.15;
                 if celsius > 0.0 && celsius < 130.0 {
-                    temps.push((format!("ACPI Zone {}", idx + 1), (celsius * 10.0).round() / 10.0));
+                    temps.push((
+                        format!("ACPI Zone {}", idx + 1),
+                        (celsius * 10.0).round() / 10.0,
+                    ));
                 }
             }
         }
@@ -140,10 +143,18 @@ fn read_smart_status(disks: &[DiskInfo], log: &mut dyn FnMut(&str)) -> Vec<Smart
                         return items
                             .into_iter()
                             .map(|item| {
-                                let name = item["FriendlyName"].as_str().unwrap_or("Disk").to_string();
-                                let media = item["MediaType"].as_str().unwrap_or("Unknown").to_string();
-                                let health = item["HealthStatus"].as_str().unwrap_or("Unknown").to_string();
-                                let op = item["OperationalStatus"].as_str().unwrap_or("Unknown").to_string();
+                                let name =
+                                    item["FriendlyName"].as_str().unwrap_or("Disk").to_string();
+                                let media =
+                                    item["MediaType"].as_str().unwrap_or("Unknown").to_string();
+                                let health = item["HealthStatus"]
+                                    .as_str()
+                                    .unwrap_or("Unknown")
+                                    .to_string();
+                                let op = item["OperationalStatus"]
+                                    .as_str()
+                                    .unwrap_or("Unknown")
+                                    .to_string();
                                 let level = match health.to_lowercase().as_str() {
                                     "healthy" => HealthLevel::Good,
                                     "warning" => HealthLevel::Warning,

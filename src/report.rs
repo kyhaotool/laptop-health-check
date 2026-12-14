@@ -152,7 +152,9 @@ pub fn export_files_csv(report: &ScanReport, path: &Path) -> Result<(), String> 
     let Some(files) = &report.files else {
         return Err("Chưa có dữ liệu quét file để xuất CSV.".to_string());
     };
-    let mut out = String::from("\u{FEFF}Name,SizeBytes,SizeHuman,LastAccessed,DaysSinceAccess,IsOld,FullPath\n");
+    let mut out = String::from(
+        "\u{FEFF}Name,SizeBytes,SizeHuman,LastAccessed,DaysSinceAccess,IsOld,FullPath\n",
+    );
     for f in &files.matching_files {
         let escaped_name = f.name.replace('"', "\"\"");
         let escaped_path = f.path.replace('"', "\"\"");
