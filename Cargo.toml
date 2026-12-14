@@ -11,7 +11,7 @@ keywords = ["diagnostics", "hardware", "egui", "laptop", "system"]
 categories = ["gui", "hardware-support"]
 
 [dependencies]
-eframe = "0.29"
+eframe = "0.38"
 egui = "0.29"
 sysinfo = "0.32"
 walkdir = "2.5"
