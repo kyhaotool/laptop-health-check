@@ -1123,6 +1123,31 @@ pub fn open_tailscale_login() {
     }
 }
 
+/// Read the Tailscale IPv4 address directly from its network interface.
+///
+/// `tailscale ip` talks to a root-owned daemon socket, so it can fail for a
+/// normal user even when Tailscale is logged in. The interface address is
+/// readable by everyone and is enough to show the connect address.
+fn tailscale_interface_ip() -> Option<String> {
+    let output = Command::new("ip")
+        .args(["-4", "-o", "addr", "show", "dev", "tailscale0"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_ip_addr_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_ip_addr_output(text: &str) -> Option<String> {
+    text.split_whitespace()
+        .skip_while(|token| *token != "inet")
+        .nth(1)
+        .and_then(|cidr| cidr.split('/').next())
+        .filter(|ip| !ip.is_empty() && ip.parse::<IpAddr>().is_ok())
+        .map(str::to_string)
+}
+
 pub fn detect_tailscale() -> TailscaleStatus {
     let mut status = TailscaleStatus::default();
     let binary = match find_in_path("tailscale") {
@@ -1133,22 +1158,24 @@ pub fn detect_tailscale() -> TailscaleStatus {
         }
     };
     status.installed = true;
-    match Command::new(&binary).args(["ip", "-4"]).output() {
-        Ok(output) if output.status.success() => {
-            let ip = String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            if !ip.is_empty() {
-                status.ip = Some(ip);
-                status.message = "Đã đăng nhập Tailscale.".to_string();
-            } else {
-                status.message = "Tailscale đã cài nhưng chưa có địa chỉ IPv4.".to_string();
-            }
+
+    let cli_ip = Command::new(&binary)
+        .args(["ip", "-4"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| {
+            let text = String::from_utf8_lossy(&output.stdout);
+            let ip = text.lines().next().unwrap_or("").trim();
+            ip.parse::<IpAddr>().ok().map(|_| ip.to_string())
+        });
+
+    match cli_ip.or_else(tailscale_interface_ip) {
+        Some(ip) => {
+            status.ip = Some(ip);
+            status.message = "Đã đăng nhập Tailscale.".to_string();
         }
-        _ => {
+        None => {
             status.message =
                 "Tailscale đã cài nhưng chưa đăng nhập (chạy: sudo tailscale up).".to_string();
         }
@@ -1207,6 +1234,20 @@ mod tests {
         assert!(is_private_ip("192.168.1.20"));
         assert!(is_private_ip("100.64.1.2"));
         assert!(!is_private_ip("118.70.188.250"));
+    }
+
+    #[test]
+    fn tailscale_interface_address_is_parsed() {
+        let sample = "7: tailscale0    inet 100.101.102.103/32 scope global tailscale0\\       valid_lft forever preferred_lft forever\n";
+        assert_eq!(
+            parse_ip_addr_output(sample).as_deref(),
+            Some("100.101.102.103")
+        );
+        assert_eq!(parse_ip_addr_output(""), None);
+        assert_eq!(
+            parse_ip_addr_output("7: tailscale0    inet not-an-ip/32"),
+            None
+        );
     }
 
     #[test]
