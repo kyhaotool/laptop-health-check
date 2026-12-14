@@ -29,7 +29,8 @@
     "postinstall": "node npm/install.js"
   },
   "files": [
-    "npm/",
+    "npm/install.js",
+    "npm/bin/",
     "README.md",
     "README.en.md",
     "LICENSE",
