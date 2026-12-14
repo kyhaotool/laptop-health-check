@@ -18,7 +18,7 @@ jobs:
   build-linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install system deps
         run: |
@@ -124,7 +124,7 @@ jobs:
           pacman -Syu --noconfirm
           pacman -S --noconfirm --needed git rust cargo pkgconf wayland libxkbcommon libxcb libx11 mesa gtk3 pipewire clang llvm-libs
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve version
         id: ver
@@ -198,7 +198,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
