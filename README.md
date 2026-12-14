@@ -91,7 +91,7 @@ Dùng **Tailscale** trên cả hai máy:
 ### Bảo mật remote support
 
 - Remote **opt-in**: chỉ bật khi bạn bấm; app không tự kết nối.
-- Sunshine chỉ mở Web UI trên loopback; mật khẩu web lưu cục bộ với quyền `600`.
+- Sunshine lắng nghe Web UI trên cổng `47990` ở các interface mạng; app chỉ gọi qua `https://localhost:47990` và mật khẩu web ngẫu nhiên được lưu cục bộ với quyền `600`. **Không** mở `47990` ra Internet. Trên mạng không tin cậy, đặt `origin_web_ui_allowed = pc` trong `sunshine.conf` để chỉ localhost được truy cập Web UI, hoặc chặn cổng này bằng firewall.
 - Ghép nối cần PIN do Moonlight hiển thị; app không tự chấp nhận thiết bị lạ.
 - App dừng Sunshine khi thoát bình thường. Nếu app bị kill cứng, hãy bấm **Tắt** trong tab Remote Support.
 - Sunshine và Moonlight là chương trình riêng, tuân theo **GPL-3.0**; xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

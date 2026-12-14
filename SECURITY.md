@@ -27,9 +27,13 @@ arrange a private channel.
 - The app is local-first. It does not run a server or listen on a port.
 - Remote support is opt-in. Sunshine is started only after an explicit user
   action and is stopped on a normal app exit.
-- The Sunshine web manager is bound to loopback (`https://localhost:47990`).
-  The generated credentials are stored in `settings.json` with mode `600` on
-  Unix and are never sent anywhere by this app.
+- The Sunshine web manager listens on port `47990`. The app calls it over
+  `https://localhost:47990`, and the generated credentials are stored in
+  `settings.json` with mode `600` on Unix and are never sent anywhere by this
+  app. Sunshine may bind the port on all network interfaces, so **never
+  forward `47990`** to the Internet. Set `origin_web_ui_allowed = pc` in
+  `sunshine.conf` to restrict web access to localhost, or block the port in
+  your firewall on untrusted networks.
 - Pairing approval uses Sunshine's local API. The app does not auto-approve
   unknown clients; the user must enter the PIN shown by Moonlight.
 - Windows admin elevation uses UAC. Linux elevation uses Polkit / `pkexec`.

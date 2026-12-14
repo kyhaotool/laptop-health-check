@@ -51,7 +51,7 @@ Required Sunshine ports: TCP `47984`, `47989`, `48010`; UDP `47998`, `47999`, `4
 
 If UPnP is unavailable, use **Tailscale** on both machines. It is free for personal use, needs no port forwarding and keeps a stable `100.x.x.x` address.
 
-Remote support is opt-in. It starts only after you press the button, and the app stops Sunshine on a normal exit. There is no built-in chat or file transfer; use an external chat/phone channel.
+Remote support is opt-in. It starts only after you press the button, and the app stops Sunshine on a normal exit. There is no built-in chat or file transfer; use an external chat/phone channel. The Sunshine web manager listens on port `47990`; the app calls it over `https://localhost:47990`, and the generated password is stored locally with mode `600`. Never forward `47990` to the Internet. On untrusted networks, set `origin_web_ui_allowed = pc` in `sunshine.conf` to restrict the web UI to localhost, or block the port in your firewall.
 
 ## Privacy and transparency
 
