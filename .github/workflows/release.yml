@@ -107,7 +107,7 @@ jobs:
           dpkg-deb --build --root-owner-group "$PKGROOT" "dist/${APP_NAME}_${VER}_amd64.deb"
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-artifacts
           path: |
@@ -190,7 +190,7 @@ jobs:
           tar --numeric-owner --owner=0 --group=0 -C "$PKGROOT" -c . | zstd -T0 -19 -o "dist/${APP_NAME}-${VER}-1-x86_64.pkg.tar.zst"
 
       - name: Upload Arch artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: arch-artifact
           path: dist/*.pkg.tar.zst
@@ -277,7 +277,7 @@ jobs:
           Remove-Item $pfx -Force -ErrorAction SilentlyContinue
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-artifacts
           path: |
