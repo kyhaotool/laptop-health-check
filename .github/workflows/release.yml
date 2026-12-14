@@ -282,7 +282,7 @@ jobs:
           name: windows-artifacts
           path: |
             dist/*.zip
-            dist/*Setup*.exe
+            dist/*.exe
 
   publish-release:
     name: Publish GitHub Release
