@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::{format_bytes, HealthLevel, TelemetryPoint};
 use crate::ui::{theme, HealthCheckApp};
 use eframe::egui;
@@ -23,7 +25,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             &temp
                 .map(|t| format!("{:.0} °C", t))
                 .unwrap_or_else(|| "—".to_string()),
-            if temp.map_or(false, |t| t >= 80.0) {
+            if temp.is_some_and(|t| t >= 80.0) {
                 theme::AMBER
             } else {
                 theme::GREEN

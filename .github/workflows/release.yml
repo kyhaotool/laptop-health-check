@@ -61,7 +61,7 @@ jobs:
           STAGE="dist/${APP_NAME}-${VER}-linux-x86_64"
           mkdir -p "$STAGE"
           cp target/release/${APP_NAME} "$STAGE/"
-          cp README.md LICENSE install.sh "$STAGE/"
+          cp README.md README.en.md LICENSE COPYRIGHT.md THIRD_PARTY_NOTICES.md CHANGELOG.md install.sh "$STAGE/"
           cp packaging/linux/${APP_NAME}.desktop "$STAGE/"
           cp packaging/linux/com.kyhaotool.LaptopHealthCheck.metainfo.xml "$STAGE/"
           cp packaging/icons/${APP_NAME}.svg "$STAGE/"
@@ -88,6 +88,7 @@ jobs:
           cp packaging/icons/${APP_NAME}.png "$PKGROOT/usr/share/icons/hicolor/256x256/apps/"
           cp packaging/linux/com.kyhaotool.LaptopHealthCheck.metainfo.xml "$PKGROOT/usr/share/metainfo/"
           cp README.md LICENSE "$PKGROOT/usr/share/doc/${APP_NAME}/"
+          cp README.en.md CHANGELOG.md COPYRIGHT.md THIRD_PARTY_NOTICES.md "$PKGROOT/usr/share/doc/${APP_NAME}/"
           cat > "$PKGROOT/DEBIAN/control" <<EOF
           Package: ${APP_NAME}
           Version: ${VER}
@@ -157,7 +158,11 @@ jobs:
           install -Dm644 packaging/icons/${APP_NAME}.png "$PKGROOT/usr/share/icons/hicolor/256x256/apps/${APP_NAME}.png"
           install -Dm644 packaging/linux/com.kyhaotool.LaptopHealthCheck.metainfo.xml "$PKGROOT/usr/share/metainfo/com.kyhaotool.LaptopHealthCheck.metainfo.xml"
           install -Dm644 LICENSE "$PKGROOT/usr/share/licenses/${APP_NAME}/LICENSE"
+          install -Dm644 COPYRIGHT.md "$PKGROOT/usr/share/licenses/${APP_NAME}/COPYRIGHT.md"
+          install -Dm644 THIRD_PARTY_NOTICES.md "$PKGROOT/usr/share/licenses/${APP_NAME}/THIRD_PARTY_NOTICES.md"
           install -Dm644 README.md "$PKGROOT/usr/share/doc/${APP_NAME}/README.md"
+          install -Dm644 README.en.md "$PKGROOT/usr/share/doc/${APP_NAME}/README.en.md"
+          install -Dm644 CHANGELOG.md "$PKGROOT/usr/share/doc/${APP_NAME}/CHANGELOG.md"
           # .PKGINFO
           SIZE=$(du -sb "$PKGROOT" | awk '{print $1}')
           cat > "$PKGROOT/.PKGINFO" <<EOF
@@ -237,7 +242,7 @@ jobs:
           $stage = "dist/laptop-health-check-$ver-windows-x64-portable"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item target/release/laptop-health-check.exe $stage/
-          Copy-Item README.md,LICENSE $stage/
+          Copy-Item README.md,README.en.md,LICENSE,COPYRIGHT.md,THIRD_PARTY_NOTICES.md,CHANGELOG.md $stage/
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/laptop-health-check-$ver-windows-x64-portable.zip" -Force
           Copy-Item target/release/laptop-health-check.exe "dist/laptop-health-check-$ver-windows-x64.exe"

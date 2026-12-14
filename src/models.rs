@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::{format_bytes, MAX_FILE_THRESHOLD_BYTES, SLIDER_MIN_FILE_THRESHOLD_BYTES};
 use crate::scanner::files as file_scanner;
 use crate::ui::{theme, FileSort, HealthCheckApp, SizeUnit};
@@ -632,7 +634,7 @@ fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);

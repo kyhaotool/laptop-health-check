@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::{DiskInfo, HardwareInfo, HealthLevel, SmartDiskStatus};
 use sysinfo::{Components, Disks, System};
 

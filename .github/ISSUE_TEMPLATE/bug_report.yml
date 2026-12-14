@@ -1,0 +1,81 @@
+name: Bug report
+description: Report a reproducible problem in Laptop Health Check
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cảm ơn bạn đã báo lỗi! Vui lòng **xóa mật khẩu, token, IP công cộng và tên máy** khỏi log trước khi đăng.
+        Thanks for reporting! Please remove passwords, tokens, public IPs and hostnames from logs.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: See the sidebar or Settings tab.
+      placeholder: "1.0.5"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - Arch Linux
+        - Ubuntu / Debian
+        - Fedora
+        - Other Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Display session (Linux)
+      options:
+        - Wayland (GNOME)
+        - Wayland (KDE)
+        - X11
+        - Not applicable / Windows
+        - Not sure
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See error ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / screenshot
+      description: Drag an image here if it helps. Remove private data first.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Settings → live log, or `~/.local/share/laptop-health-check/sunshine.log` for remote issues.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed secrets and personal data from the report.
+          required: true
+        - label: This is not a security vulnerability (those go to SECURITY.md).
+          required: true

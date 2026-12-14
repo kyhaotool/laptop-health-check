@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::Language;
 use crate::storage;
 use crate::ui::{theme, HealthCheckApp};
@@ -28,9 +30,12 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
             ui.radio_value(&mut app.lang, Language::En, "English");
         });
         ui.label(
-            egui::RichText::new("Giao diện tối (Dark glassmorphism) — v1.0.5 demo")
-                .size(11.0)
-                .color(theme::MUTED),
+            egui::RichText::new(concat!(
+                "Giao diện tối (Dark glassmorphism) — v",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .size(11.0)
+            .color(theme::MUTED),
         );
     });
 

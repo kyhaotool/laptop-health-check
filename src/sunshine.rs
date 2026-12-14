@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 //! Sunshine (https://github.com/SunshineStream/Sunshine) integration.
 //!
 //! Laptop Health Check does not embed Sunshine or Moonlight. It installs and

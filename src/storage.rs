@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::{HistoryRecord, NotificationEntry, ScanReport};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};

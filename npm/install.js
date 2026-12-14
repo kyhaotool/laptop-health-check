@@ -1,11 +1,14 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const { execSync } = require('child_process');
 
 const REPO = 'kyhaotool/laptop-health-check';
-const VERSION = process.env.LAPTOP_HEALTH_CHECK_VERSION || 'v1.0.1';
+const VERSION =
+  process.env.LAPTOP_HEALTH_CHECK_VERSION || `v${require('../package.json').version}`;
 
 function log(msg) { console.log(`[laptop-health-check] ${msg}`); }
 function fail(msg) { console.error(`[laptop-health-check] ${msg}`); process.exit(1); }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 pub mod admin;
 pub mod files;
 pub mod hardware;
@@ -9,6 +11,7 @@ use chrono::Local;
 use std::sync::mpsc;
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // Reports are sent once per scan; boxing would only complicate call sites.
 pub enum ScanMessage {
     Log(String),
     Progress(f32, String),

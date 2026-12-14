@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::{EventLogEntry, HealthLevel, SystemHealthResult};
 use std::process::Command;
 

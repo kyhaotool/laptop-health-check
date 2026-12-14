@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hw_extra;
@@ -75,7 +77,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Laptop Health Check Tool — v1.0.5 Demo",
+        concat!("Laptop Health Check Tool — v", env!("CARGO_PKG_VERSION")),
         native_options,
         Box::new(move |cc| {
             configure_fonts(&cc.egui_ctx);

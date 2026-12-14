@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 //! Extra hardware readings that `sysinfo` does not provide: battery health and fan speed.
 //!
 //! Linux reads `/sys/class/power_supply` and `/sys/class/hwmon` directly.

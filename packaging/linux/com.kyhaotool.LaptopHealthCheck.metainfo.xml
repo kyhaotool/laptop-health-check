@@ -7,14 +7,14 @@
   <summary xml:lang="vi">Chẩn đoán phần cứng, hệ thống và ổ cứng cục bộ, minh bạch</summary>
   <description>
     <p>
-      Laptop Health Check is a local-only desktop tool for inspecting CPU, RAM,
-      disks, system logs and large or unused files. It never runs in the
-      background and never uploads data.
+      Laptop Health Check is a local-first desktop tool for inspecting CPU, RAM,
+      disks, system logs and large or unused files. Background mode is optional
+      and off by default, and it never uploads your data.
     </p>
     <p xml:lang="vi">
-      Laptop Health Check là công cụ desktop chạy hoàn toàn cục bộ để kiểm tra CPU,
-      RAM, ổ cứng, log hệ thống và các tệp lớn hoặc lâu không dùng. Ứng dụng không
-      chạy ngầm và không gửi dữ liệu ra ngoài.
+      Laptop Health Check là công cụ desktop chạy cục bộ để kiểm tra CPU,
+      RAM, ổ cứng, log hệ thống và các tệp lớn hoặc lâu không dùng. Chế độ chạy
+      ngầm là tuỳ chọn và tắt mặc định; ứng dụng không gửi dữ liệu ra ngoài.
     </p>
     <ul>
       <li>File scan threshold slider from 1 KB to 10 GB</li>
@@ -33,6 +33,17 @@
   <metadata_license>CC0-1.0</metadata_license>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.5" date="2026-12-14">
+      <description>
+        <p>New open-source release with Sunshine/Moonlight remote support, Tailscale guidance, a redesigned dashboard and a persistent notification centre.</p>
+        <ul>
+          <li>Optional remote support over the Internet through Sunshine + Moonlight</li>
+          <li>UPnP, manual port forwarding and Tailscale fallback</li>
+          <li>Battery, thermal, storage-usage and diagnostics views</li>
+          <li>Local notification history and safer cleanup tools</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-12">
       <description>
         <p>First public release with Windows, Linux and Arch packages.</p>

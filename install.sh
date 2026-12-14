@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 kyhaotool and contributors.
 # Laptop Health Check - Linux installer / uninstaller
 # Usage:
 #   ./install.sh              install for current user (~/.local)

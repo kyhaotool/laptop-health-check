@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::{format_bytes, format_duration, HealthLevel, ScanReport};
 use std::path::Path;
 

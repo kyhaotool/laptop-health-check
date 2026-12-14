@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::hw_extra::BatteryInfo;
 use crate::models::HealthLevel;
 use crate::ui::{theme, HealthCheckApp};

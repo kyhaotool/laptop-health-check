@@ -1,13 +1,27 @@
 {
   "name": "laptop-health-check",
-  "version": "1.0.5-demo",
-  "description": "Transparent local laptop health diagnostics (downloads platform binary)",
+  "version": "1.0.5",
+  "description": "Transparent, local-first laptop health diagnostics with optional Sunshine/Moonlight remote support",
   "license": "MIT",
+  "author": "kyhaotool <kyhaotool@users.noreply.github.com>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kyhaotool/laptop-health-check.git"
   },
   "homepage": "https://github.com/kyhaotool/laptop-health-check",
+  "bugs": {
+    "url": "https://github.com/kyhaotool/laptop-health-check/issues"
+  },
+  "keywords": [
+    "laptop",
+    "diagnostics",
+    "hardware",
+    "health-check",
+    "rust",
+    "egui",
+    "sunshine",
+    "moonlight"
+  ],
   "bin": {
     "laptop-health-check": "npm/bin/laptop-health-check.js"
   },
@@ -17,7 +31,11 @@
   "files": [
     "npm/",
     "README.md",
-    "LICENSE"
+    "README.en.md",
+    "LICENSE",
+    "COPYRIGHT.md",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=18"

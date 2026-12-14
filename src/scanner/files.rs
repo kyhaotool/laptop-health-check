@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::{
     FileScanResult, ScannedFile, MAX_FILE_THRESHOLD_BYTES, MIN_FILE_THRESHOLD_BYTES,
 };
@@ -46,7 +48,7 @@ pub fn scan_files(
         }
 
         total_files_scanned += 1;
-        if total_files_scanned % 2500 == 0 {
+        if total_files_scanned.is_multiple_of(2500) {
             progress(total_files_scanned);
         }
 
@@ -85,7 +87,7 @@ pub fn scan_files(
         });
     }
 
-    matching_files.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    matching_files.sort_by_key(|f| std::cmp::Reverse(f.size_bytes));
     let matching_count = matching_files.len();
     // Cap UI table list at 5,000 largest items to keep UI responsive while preserving exact counts
     if matching_files.len() > 5000 {

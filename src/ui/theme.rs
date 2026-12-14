@@ -1,4 +1,6 @@
-//! Dark glassmorphism theme for the 1.0.5 demo UI.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
+//! Dark glassmorphism theme for the 1.0.5 UI.
 //!
 //! Palette: deep navy (#0B132B), dark indigo (#121829), cyan (#00B4D8)
 //! and electric blue (#1D4ED8), with green/amber/red status colors.

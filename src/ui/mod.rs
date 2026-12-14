@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 pub mod battery_tab;
 pub mod dashboard;
 pub mod files_tab;
@@ -1157,7 +1159,7 @@ impl HealthCheckApp {
                 Some(h) if h < 80.0 => score -= 8.0,
                 _ => {}
             }
-            if battery.percent.map_or(false, |p| p < 15.0) {
+            if battery.percent.is_some_and(|p| p < 15.0) {
                 score -= 4.0;
             }
         }
@@ -1340,8 +1342,6 @@ impl eframe::App for HealthCheckApp {
                 || self.sunshine_pair_submit_rx.is_some()
             {
                 100
-            } else if self.background_mode_enabled && self.auto_scan_enabled {
-                1000
             } else {
                 1000
             },
@@ -1381,7 +1381,14 @@ impl eframe::App for HealthCheckApp {
                     });
                 });
                 ui.add_space(8.0);
-                theme::pill(ui, "v1.0.5 demo", theme::CYAN_BRIGHT);
+                ui.horizontal_wrapped(|ui| {
+                    theme::pill(
+                        ui,
+                        concat!("v", env!("CARGO_PKG_VERSION")),
+                        theme::CYAN_BRIGHT,
+                    );
+                    theme::pill(ui, "Mã nguồn mở", theme::GREEN);
+                });
                 ui.add_space(14.0);
                 theme::section_label(ui, "Workspace");
                 ui.add_space(4.0);

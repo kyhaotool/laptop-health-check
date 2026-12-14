@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 kyhaotool and contributors.
 use crate::models::HealthLevel;
 use crate::ui::{theme, HealthCheckApp};
 use eframe::egui;
@@ -142,7 +144,7 @@ pub fn show(app: &mut HealthCheckApp, ui: &mut egui::Ui) {
                     ui.add_space(8.0);
                     cooling_line(ui, "Quạt", fan.is_some());
                     cooling_line(ui, "Cảm biến nhiệt", temp.is_some());
-                    cooling_line(ui, "Nhiệt độ dưới 75°C", temp.map_or(false, |t| t < 75.0));
+                    cooling_line(ui, "Nhiệt độ dưới 75°C", temp.is_some_and(|t| t < 75.0));
                     cooling_line(ui, "Khe tản nhiệt thông thoáng", true);
                     ui.add_space(10.0);
                     ui.label(
@@ -214,7 +216,7 @@ fn thousands(n: u32) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
