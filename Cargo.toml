@@ -12,7 +12,7 @@ categories = ["gui", "hardware-support"]
 
 [dependencies]
 eframe = "0.29"
-egui = "0.29"
+egui = "0.38"
 sysinfo = "0.32"
 walkdir = "2.5"
 rusqlite = { version = "0.32", features = ["bundled"] }
